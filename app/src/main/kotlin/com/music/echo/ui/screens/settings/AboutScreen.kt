@@ -57,7 +57,7 @@ fun AboutScreen(
   navController: NavController,
   scrollBehavior: TopAppBarScrollBehavior,
   onBack: (() -> Unit)? = null,
-  highlightKey: String? = null
+  highlightKey: String? = null,
 ) {
   val uriHandler = LocalUriHandler.current
 
@@ -77,8 +77,8 @@ fun AboutScreen(
             Contributor(
               obj.getString("login"),
               obj.getString("avatar_url"),
-              obj.getString("html_url")
-            )
+              obj.getString("html_url"),
+            ),
           )
         }
         contributors = list
@@ -149,7 +149,7 @@ fun AboutScreen(
             echo.music.iad1tya.ui.component.PreferenceGroupTitle(title = "Contributors")
             Row(
               modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-              horizontalArrangement = Arrangement.spacedBy(12.dp)
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
               contributors.forEach { contributor ->
                 coil3.compose.AsyncImage(
@@ -159,7 +159,7 @@ fun AboutScreen(
                     Modifier.size(48.dp).clip(CircleShape).clickable {
                       uriHandler.openUri(contributor.htmlUrl)
                     },
-                  contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                  contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                 )
               }
             }
@@ -210,7 +210,7 @@ private fun AboutAppCard() {
         targetValue = if (isEasterEggActive) 180f else 0f,
         animationSpec =
           spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
-        label = "flip"
+        label = "flip",
       )
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -221,9 +221,9 @@ private fun AboutAppCard() {
         animationSpec =
           spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            stiffness = Spring.StiffnessMedium,
           ),
-        label = "scale"
+        label = "scale",
       )
 
     Box(
@@ -239,16 +239,16 @@ private fun AboutAppCard() {
           .clickable(
             interactionSource = interactionSource,
             indication = null,
-            onClick = { isEasterEggActive = !isEasterEggActive }
+            onClick = { isEasterEggActive = !isEasterEggActive },
           ),
-      contentAlignment = Alignment.Center
+      contentAlignment = Alignment.Center,
     ) {
       if (rotation <= 90f) {
         Image(
           painter = painterResource(R.drawable.ic_launcher_nobg),
           contentDescription = null,
           colorFilter = ColorFilter.tint(if (isDark) Color.White else Color(0xFFEA3829)),
-          modifier = Modifier.fillMaxSize()
+          modifier = Modifier.fillMaxSize(),
         )
       } else {
         coil3.compose.AsyncImage(
@@ -256,7 +256,7 @@ private fun AboutAppCard() {
           contentDescription = null,
           modifier =
             Modifier.fillMaxSize().graphicsLayer { rotationY = 180f }, // Un-flip the backside image
-          contentScale = androidx.compose.ui.layout.ContentScale.Crop
+          contentScale = androidx.compose.ui.layout.ContentScale.Crop,
         )
       }
     }

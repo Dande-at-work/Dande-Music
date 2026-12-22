@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
@@ -31,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,20 +67,21 @@ import echo.music.iad1tya.constants.ContentCountryKey
 import echo.music.iad1tya.constants.ContentLanguageKey
 import echo.music.iad1tya.constants.CountryCodeToName
 import echo.music.iad1tya.constants.EnableBetterLyricsKey
+import echo.music.iad1tya.constants.EnableCronetKey
 import echo.music.iad1tya.constants.EnableKugouKey
 import echo.music.iad1tya.constants.EnableLrcLibKey
 import echo.music.iad1tya.constants.EnablePaxsenixKey
 import echo.music.iad1tya.constants.EnableSimpMusicKey
 import echo.music.iad1tya.constants.EnableYouLyPlusKey
-import echo.music.iad1tya.constants.EnableCronetKey
-import echo.music.iad1tya.constants.ForceOpusKey
 import echo.music.iad1tya.constants.FetchFasterLyricsKey
+import echo.music.iad1tya.constants.ForceOpusKey
 import echo.music.iad1tya.constants.HideExplicitKey
 import echo.music.iad1tya.constants.HideVideoSongsKey
 import echo.music.iad1tya.constants.HideYoutubeShortsKey
 import echo.music.iad1tya.constants.IpVersionKey
 import echo.music.iad1tya.constants.LanguageCodeToName
 import echo.music.iad1tya.constants.LyricsProviderOrderKey
+import echo.music.iad1tya.constants.LyricsRomanizeAsMainKey
 import echo.music.iad1tya.constants.LyricsRomanizeBelarusianKey
 import echo.music.iad1tya.constants.LyricsRomanizeBulgarianKey
 import echo.music.iad1tya.constants.LyricsRomanizeChineseKey
@@ -100,20 +102,26 @@ import echo.music.iad1tya.constants.ProxyUsernameKey
 import echo.music.iad1tya.constants.QuickPicks
 import echo.music.iad1tya.constants.QuickPicksKey
 import echo.music.iad1tya.constants.RandomizeHomeOrderKey
+import echo.music.iad1tya.constants.RecommendationSource
+import echo.music.iad1tya.constants.RecommendationSourceKey
 import echo.music.iad1tya.constants.SYSTEM_DEFAULT
 import echo.music.iad1tya.constants.ShowArtistBackgroundVideoKey
 import echo.music.iad1tya.constants.ShowArtistDescriptionKey
 import echo.music.iad1tya.constants.ShowArtistSubscriberCountKey
 import echo.music.iad1tya.constants.ShowArtistVideoKey
+import echo.music.iad1tya.constants.ShowHomeCommunityKey
+import echo.music.iad1tya.constants.ShowHomeHeroCarouselKey
+import echo.music.iad1tya.constants.ShowHomeMoodAndGenresKey
 import echo.music.iad1tya.constants.ShowMonthlyListenersKey
-import echo.music.iad1tya.constants.ShowSpeedDialKey
 import echo.music.iad1tya.constants.SponsorBlockEnabledKey
+import echo.music.iad1tya.constants.SpotifySpDcKey
 import echo.music.iad1tya.constants.SuggestionRegionKey
 import echo.music.iad1tya.constants.SuggestionRegionSlugToName
 import echo.music.iad1tya.constants.TopSize
 import echo.music.iad1tya.lyrics.LyricsProviderRegistry
 import echo.music.iad1tya.ui.component.DraggableLyricsProviderItem
 import echo.music.iad1tya.ui.component.DraggableLyricsProviderList
+import echo.music.iad1tya.ui.component.EchoSwitch
 import echo.music.iad1tya.ui.component.EnumDialog
 import echo.music.iad1tya.ui.component.IconButton
 import echo.music.iad1tya.ui.component.Material3SettingsGroup
@@ -125,6 +133,7 @@ import echo.music.iad1tya.utils.PlaybackLogManager
 import echo.music.iad1tya.utils.rememberEnumPreference
 import echo.music.iad1tya.utils.rememberPreference
 import java.net.Proxy
+import kotlinx.coroutines.launch
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -132,12 +141,25 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 fun ContentSettings(
   navController: NavController,
   scrollBehavior: TopAppBarScrollBehavior,
-  highlightKey: String? = null
+  highlightKey: String? = null,
 ) {
   val scrollState = androidx.compose.foundation.rememberScrollState()
 
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
+
+  val (spotifySpDc) = rememberPreference(key = SpotifySpDcKey, defaultValue = "")
+  val (recommendationSource, onRecommendationSourceChange) =
+    rememberEnumPreference(
+      key = RecommendationSourceKey,
+      defaultValue = RecommendationSource.YOUTUBE,
+    )
+
+  LaunchedEffect(spotifySpDc, recommendationSource) {
+    if (spotifySpDc.isBlank() && recommendationSource == RecommendationSource.SPOTIFY) {
+      onRecommendationSourceChange(RecommendationSource.YOUTUBE)
+    }
+  }
 
   val (appLanguage, onAppLanguageChange) =
     rememberPreference(key = AppLanguageKey, defaultValue = SYSTEM_DEFAULT)
@@ -166,6 +188,8 @@ fun ContentSettings(
     rememberPreference(LyricsRomanizeKyrgyzKey, defaultValue = true)
   val (lyricsRomanizeMacedonian, onLyricsRomanizeMacedonianChange) =
     rememberPreference(LyricsRomanizeMacedonianKey, defaultValue = true)
+  val (lyricsRomanizeAsMain, onLyricsRomanizeAsMainChange) =
+    rememberPreference(LyricsRomanizeAsMainKey, defaultValue = false)
 
   val (contentLanguage, onContentLanguageChange) =
     rememberPreference(key = ContentLanguageKey, defaultValue = "system")
@@ -173,8 +197,7 @@ fun ContentSettings(
     rememberPreference(key = ContentCountryKey, defaultValue = "system")
   val (suggestionRegion, onSuggestionRegionChange) =
     rememberPreference(key = SuggestionRegionKey, defaultValue = "system")
-  val (forceOpus, onForceOpusChange) =
-    rememberPreference(key = ForceOpusKey, defaultValue = false)
+  val (forceOpus, onForceOpusChange) = rememberPreference(key = ForceOpusKey, defaultValue = true)
   val (enableCronet, onEnableCronetChange) =
     rememberPreference(key = EnableCronetKey, defaultValue = false)
   val (hideExplicit, onHideExplicitChange) =
@@ -229,8 +252,12 @@ fun ContentSettings(
   val (lengthTop, onLengthTopChange) = rememberPreference(key = TopSize, defaultValue = "50")
   val (quickPicks, onQuickPicksChange) =
     rememberEnumPreference(key = QuickPicksKey, defaultValue = QuickPicks.QUICK_PICKS)
-  val (showSpeedDial, onShowSpeedDialChange) =
-    rememberPreference(key = ShowSpeedDialKey, defaultValue = true)
+  val (showHomeHeroCarousel, onShowHomeHeroCarouselChange) =
+    rememberPreference(key = ShowHomeHeroCarouselKey, defaultValue = true)
+  val (showHomeCommunity, onShowHomeCommunityChange) =
+    rememberPreference(key = ShowHomeCommunityKey, defaultValue = false)
+  val (showHomeMoodAndGenres, onShowHomeMoodAndGenresChange) =
+    rememberPreference(key = ShowHomeMoodAndGenresKey, defaultValue = false)
   val (randomizeHomeOrder, onRandomizeHomeOrderChange) =
     rememberPreference(RandomizeHomeOrderKey, defaultValue = false)
   val (ipVersion, onIpVersionChange) =
@@ -261,12 +288,12 @@ fun ContentSettings(
         val dialogScrollState = androidx.compose.foundation.rememberScrollState()
         Column(
           modifier = Modifier.fillMaxWidth().verticalScroll(dialogScrollState),
-          verticalArrangement = Arrangement.spacedBy(12.dp)
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           ExposedDropdownMenuBox(
             expanded = expandedDropdown,
             onExpandedChange = { expandedDropdown = !expandedDropdown },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
           ) {
             OutlinedTextField(
               value = proxyType.name,
@@ -278,11 +305,12 @@ fun ContentSettings(
               },
               colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
               modifier =
-                Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                  .fillMaxWidth(),
             )
             ExposedDropdownMenu(
               expanded = expandedDropdown,
-              onDismissRequest = { expandedDropdown = false }
+              onDismissRequest = { expandedDropdown = false },
             ) {
               listOf(Proxy.Type.HTTP, Proxy.Type.SOCKS).forEach { type ->
                 DropdownMenuItem(
@@ -290,7 +318,7 @@ fun ContentSettings(
                   onClick = {
                     onProxyTypeChange(type)
                     expandedDropdown = false
-                  }
+                  },
                 )
               }
             }
@@ -300,16 +328,16 @@ fun ContentSettings(
             value = tempProxyUrl,
             onValueChange = { tempProxyUrl = it },
             label = { Text(stringResource(R.string.proxy_url)) },
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
           )
 
           Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
           ) {
             Text(stringResource(R.string.enable_authentication))
-            Switch(
+            EchoSwitch(
               checked = authEnabled,
               onCheckedChange = {
                 authEnabled = it
@@ -317,7 +345,7 @@ fun ContentSettings(
                   tempProxyUsername = ""
                   tempProxyPassword = ""
                 }
-              }
+              },
             )
           }
 
@@ -327,13 +355,13 @@ fun ContentSettings(
                 value = tempProxyUsername,
                 onValueChange = { tempProxyUsername = it },
                 label = { Text(stringResource(R.string.proxy_username)) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
               )
               OutlinedTextField(
                 value = tempProxyPassword,
                 onValueChange = { tempProxyPassword = it },
                 label = { Text(stringResource(R.string.proxy_password)) },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
               )
             }
           }
@@ -346,7 +374,7 @@ fun ContentSettings(
             onProxyUsernameChange(if (authEnabled) tempProxyUsername else "")
             onProxyPasswordChange(if (authEnabled) tempProxyPassword else "")
             showProxyConfigurationDialog = false
-          }
+          },
         ) {
           Text(stringResource(R.string.save))
         }
@@ -355,7 +383,7 @@ fun ContentSettings(
         TextButton(onClick = { showProxyConfigurationDialog = false }) {
           Text(stringResource(R.string.cancel))
         }
-      }
+      },
     )
   }
 
@@ -371,7 +399,7 @@ fun ContentSettings(
       title = stringResource(R.string.content_language),
       current = contentLanguage,
       values = (listOf(SYSTEM_DEFAULT) + LanguageCodeToName.keys.toList()),
-      valueText = { LanguageCodeToName.getOrElse(it) { stringResource(R.string.system_default) } }
+      valueText = { LanguageCodeToName.getOrElse(it) { stringResource(R.string.system_default) } },
     )
   }
 
@@ -387,7 +415,7 @@ fun ContentSettings(
       title = stringResource(R.string.content_country),
       current = contentCountry,
       values = (listOf(SYSTEM_DEFAULT) + CountryCodeToName.keys.toList()),
-      valueText = { CountryCodeToName.getOrElse(it) { stringResource(R.string.system_default) } }
+      valueText = { CountryCodeToName.getOrElse(it) { stringResource(R.string.system_default) } },
     )
   }
 
@@ -403,7 +431,7 @@ fun ContentSettings(
       title = stringResource(R.string.app_language),
       current = appLanguage,
       values = (listOf(SYSTEM_DEFAULT) + LanguageCodeToName.keys.toList()),
-      valueText = { LanguageCodeToName.getOrElse(it) { stringResource(R.string.system_default) } }
+      valueText = { LanguageCodeToName.getOrElse(it) { stringResource(R.string.system_default) } },
     )
   }
 
@@ -440,7 +468,7 @@ fun ContentSettings(
             name = LyricsProviderRegistry.getDisplayName(name),
             icon = lyricsIcon,
           )
-        }
+        },
       )
     }
 
@@ -470,7 +498,7 @@ fun ContentSettings(
             ) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
               ) {
                 Surface(
                   shape = AbsoluteSmoothCornerShape(12.dp, 60),
@@ -479,7 +507,7 @@ fun ContentSettings(
                   Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                   ) {
                     Icon(
                       painter = painterResource(R.drawable.lyrics),
@@ -517,7 +545,7 @@ fun ContentSettings(
 
                 val rest = normalizedOrder.filter { it !in enabledProviders }
                 onLyricsProviderOrderChange(
-                  LyricsProviderRegistry.serializeProviderOrder(enabledOrder + rest)
+                  LyricsProviderRegistry.serializeProviderOrder(enabledOrder + rest),
                 )
               },
               modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -558,7 +586,7 @@ fun ContentSettings(
           QuickPicks.QUICK_PICKS -> stringResource(R.string.quick_picks)
           QuickPicks.LAST_LISTEN -> stringResource(R.string.last_song_listened)
         }
-      }
+      },
     )
   }
 
@@ -574,14 +602,14 @@ fun ContentSettings(
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp)
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Text(tempLength.toInt().toString())
           Slider(
             value = tempLength,
             onValueChange = { tempLength = it },
             valueRange = 1f..100f,
-            steps = 98
+            steps = 98,
           )
         }
       },
@@ -590,11 +618,11 @@ fun ContentSettings(
           onClick = {
             onLengthTopChange(tempLength.toInt().toString())
             showTopLengthDialog = false
-          }
+          },
         ) {
           Text(stringResource(R.string.save))
         }
-      }
+      },
     )
   }
 
@@ -616,7 +644,7 @@ fun ContentSettings(
           IpVersion.IPV4 -> stringResource(R.string.ip_version_ipv4)
           IpVersion.IPV6 -> stringResource(R.string.ip_version_ipv6)
         }
-      }
+      },
     )
   }
 
@@ -624,7 +652,7 @@ fun ContentSettings(
     PlaybackLogsDialog(
       logs = playbackLogs,
       onClear = { PlaybackLogManager.clearLogs() },
-      onDismiss = { showPlaybackLogsDialog = false }
+      onDismiss = { showPlaybackLogsDialog = false },
     )
   }
 
@@ -632,22 +660,48 @@ fun ContentSettings(
     SuggestionRegionSheet(
       currentRegionSlug = suggestionRegion,
       onRegionSelected = { onSuggestionRegionChange(it) },
-      onDismiss = { showSuggestionSheet = false }
+      onDismiss = { showSuggestionSheet = false },
     )
   }
 
   Column(
     Modifier.windowInsetsPadding(
-        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)
+        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal),
       )
       .verticalScroll(scrollState)
       .padding(horizontal = 16.dp),
   ) {
     Spacer(
-      Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top))
+      Modifier.windowInsetsPadding(
+        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top),
+      ),
     )
 
     Spacer(modifier = Modifier.height(16.dp))
+
+    Material3SettingsGroup(
+      scrollState = scrollState,
+      title = "Privacy",
+      items =
+        listOf(
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == "Blocked Artists"),
+            title = { Text("Blocked Artists") },
+            description = { Text("Manage hidden artists") },
+            customIcon = { Icon(Icons.Default.Block, null) },
+            onClick = { navController.navigate("blocked_artists") },
+          ),
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == "Disliked Songs"),
+            title = { Text("Disliked Songs") },
+            description = { Text("Manage disliked songs") },
+            customIcon = {
+              Icon(painter = painterResource(R.drawable.thumb_down), contentDescription = null)
+            },
+            onClick = { navController.navigate("disliked_songs") },
+          ),
+        ),
+    )
 
     Material3SettingsGroup(
       scrollState = scrollState,
@@ -658,39 +712,43 @@ fun ContentSettings(
             isHighlighted = (highlightKey == "Force Opus Audio"),
             icon = painterResource(R.drawable.music_note),
             title = { Text("Force Opus Audio (itag 251)") },
-            description = { Text("Force WebM/Opus streaming. Halves data usage and buffers 2x faster, but may lower raw bitrate.") },
+            description = {
+              Text(
+                "Force WebM/Opus streaming. Halves data usage and buffers 2x faster, but may lower raw bitrate.",
+              )
+            },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = forceOpus,
                 onCheckedChange = onForceOpusChange,
                 thumbContent = {
                   Icon(
                     painter =
-                      painterResource(
-                        id = if (forceOpus) R.drawable.check else R.drawable.close
-                      ),
+                      painterResource(id = if (forceOpus) R.drawable.check else R.drawable.close),
                     contentDescription = null,
                     modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
                 },
               )
             },
-            onClick = { onForceOpusChange(!forceOpus) }
+            onClick = { onForceOpusChange(!forceOpus) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == "Enable HTTP/3 (Cronet)"),
             icon = painterResource(R.drawable.speed),
             title = { Text("Enable HTTP/3 (Cronet)") },
-            description = { Text("Use QUIC over UDP for zero-latency streaming (Restart required)") },
+            description = {
+              Text("Use QUIC over UDP for zero-latency streaming (Restart required)")
+            },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = enableCronet,
                 onCheckedChange = onEnableCronetChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (enableCronet) R.drawable.check else R.drawable.close
+                        id = if (enableCronet) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
                     modifier = Modifier.size(SwitchDefaults.IconSize),
@@ -698,7 +756,7 @@ fun ContentSettings(
                 },
               )
             },
-            onClick = { onEnableCronetChange(!enableCronet) }
+            onClick = { onEnableCronetChange(!enableCronet) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.content_language)),
@@ -708,10 +766,10 @@ fun ContentSettings(
               Text(
                 LanguageCodeToName.getOrElse(contentLanguage) {
                   stringResource(R.string.system_default)
-                }
+                },
               )
             },
-            onClick = { showContentLanguageDialog = true }
+            onClick = { showContentLanguageDialog = true },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.content_country)),
@@ -721,10 +779,10 @@ fun ContentSettings(
               Text(
                 CountryCodeToName.getOrElse(contentCountry) {
                   stringResource(R.string.system_default)
-                }
+                },
               )
             },
-            onClick = { showContentCountryDialog = true }
+            onClick = { showContentCountryDialog = true },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == "Suggestions Region"),
@@ -733,7 +791,7 @@ fun ContentSettings(
             description = {
               Text(SuggestionRegionSlugToName.getOrElse(suggestionRegion) { "Global Charts" })
             },
-            onClick = { showSuggestionSheet = true }
+            onClick = { showSuggestionSheet = true },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.hide_explicit)),
@@ -741,22 +799,22 @@ fun ContentSettings(
             title = { Text(stringResource(R.string.hide_explicit)) },
             description = { Text(stringResource(R.string.hide_explicit_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = hideExplicit,
                 onCheckedChange = onHideExplicitChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (hideExplicit) R.drawable.check else R.drawable.close
+                        id = if (hideExplicit) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onHideExplicitChange(!hideExplicit) }
+            onClick = { onHideExplicitChange(!hideExplicit) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.hide_video_songs)),
@@ -764,22 +822,22 @@ fun ContentSettings(
             title = { Text(stringResource(R.string.hide_video_songs)) },
             description = { Text(stringResource(R.string.hide_video_songs_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = hideVideoSongs,
                 onCheckedChange = onHideVideoSongsChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (hideVideoSongs) R.drawable.check else R.drawable.close
+                        id = if (hideVideoSongs) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onHideVideoSongsChange(!hideVideoSongs) }
+            onClick = { onHideVideoSongsChange(!hideVideoSongs) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.hide_youtube_shorts)),
@@ -787,22 +845,22 @@ fun ContentSettings(
             title = { Text(stringResource(R.string.hide_youtube_shorts)) },
             description = { Text(stringResource(R.string.hide_youtube_shorts_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = hideYoutubeShorts,
                 onCheckedChange = onHideYoutubeShortsChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (hideYoutubeShorts) R.drawable.check else R.drawable.close
+                        id = if (hideYoutubeShorts) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onHideYoutubeShortsChange(!hideYoutubeShorts) }
+            onClick = { onHideYoutubeShortsChange(!hideYoutubeShorts) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.content_sponsor_block)),
@@ -810,24 +868,24 @@ fun ContentSettings(
             title = { Text(stringResource(R.string.content_sponsor_block)) },
             description = { Text(stringResource(R.string.content_sponsor_block_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = sponsorBlockEnabled,
                 onCheckedChange = onSponsorBlockEnabledChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (sponsorBlockEnabled) R.drawable.check else R.drawable.close
+                        id = if (sponsorBlockEnabled) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onSponsorBlockEnabledChange(!sponsorBlockEnabled) }
-          )
-        )
+            onClick = { onSponsorBlockEnabledChange(!sponsorBlockEnabled) },
+          ),
+        ),
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -843,24 +901,24 @@ fun ContentSettings(
             title = { Text(stringResource(R.string.show_album_canvas)) },
             description = { Text(stringResource(R.string.show_album_canvas_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = albumCanvasEnabled,
                 onCheckedChange = onAlbumCanvasEnabledChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (albumCanvasEnabled) R.drawable.check else R.drawable.close
+                        id = if (albumCanvasEnabled) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onAlbumCanvasEnabledChange(!albumCanvasEnabled) }
-          )
-        )
+            onClick = { onAlbumCanvasEnabledChange(!albumCanvasEnabled) },
+          ),
+        ),
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -880,10 +938,10 @@ fun ContentSettings(
                 context.startActivity(
                   Intent(
                     Settings.ACTION_APP_LOCALE_SETTINGS,
-                    "package:${context.packageName}".toUri()
-                  )
+                    "package:${context.packageName}".toUri(),
+                  ),
                 )
-              }
+              },
             )
           } else {
             Material3SettingsItem(
@@ -894,13 +952,13 @@ fun ContentSettings(
                 Text(
                   LanguageCodeToName.getOrElse(appLanguage) {
                     stringResource(R.string.system_default)
-                  }
+                  },
                 )
               },
-              onClick = { showAppLanguageDialog = true }
+              onClick = { showAppLanguageDialog = true },
             )
-          }
-        )
+          },
+        ),
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -921,11 +979,11 @@ fun ContentSettings(
                     IpVersion.AUTO -> stringResource(R.string.ip_version_auto)
                     IpVersion.IPV4 -> stringResource(R.string.ip_version_ipv4)
                     IpVersion.IPV6 -> stringResource(R.string.ip_version_ipv6)
-                  }
+                  },
                 )
               },
-              onClick = { showIpVersionDialog = true }
-            )
+              onClick = { showIpVersionDialog = true },
+            ),
           )
           add(
             Material3SettingsItem(
@@ -934,23 +992,23 @@ fun ContentSettings(
               title = { Text(stringResource(R.string.enable_proxy)) },
               description = { Text(stringResource(R.string.enable_proxy_desc)) },
               trailingContent = {
-                Switch(
+                EchoSwitch(
                   checked = proxyEnabled,
                   onCheckedChange = onProxyEnabledChange,
                   thumbContent = {
                     Icon(
                       painter =
                         painterResource(
-                          id = if (proxyEnabled) R.drawable.check else R.drawable.close
+                          id = if (proxyEnabled) R.drawable.check else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
+                  },
                 )
               },
-              onClick = { onProxyEnabledChange(!proxyEnabled) }
-            )
+              onClick = { onProxyEnabledChange(!proxyEnabled) },
+            ),
           )
           if (proxyEnabled) {
             add(
@@ -959,11 +1017,11 @@ fun ContentSettings(
                 icon = painterResource(R.drawable.settings),
                 title = { Text(stringResource(R.string.config_proxy)) },
                 description = { Text(stringResource(R.string.config_proxy_desc)) },
-                onClick = { showProxyConfigurationDialog = true }
-              )
+                onClick = { showProxyConfigurationDialog = true },
+              ),
             )
           }
-        }
+        },
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -979,7 +1037,7 @@ fun ContentSettings(
             title = { Text(stringResource(R.string.lyrics_romanization)) },
             description = { Text(stringResource(R.string.lyrics_romanization_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked =
                   lyricsRomanizeJapanese &&
                     lyricsRomanizeKorean &&
@@ -1005,12 +1063,12 @@ fun ContentSettings(
                       painterResource(
                         id =
                           if (lyricsRomanizeJapanese && lyricsRomanizeKorean) R.drawable.check
-                          else R.drawable.close
+                          else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
             onClick = {
@@ -1031,9 +1089,39 @@ fun ContentSettings(
               onLyricsRomanizeBelarusianChange(checked)
               onLyricsRomanizeKyrgyzChange(checked)
               onLyricsRomanizeMacedonianChange(checked)
-            }
-          )
-        )
+            },
+          ),
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == stringResource(R.string.lyrics_romanize_as_main)),
+            icon = painterResource(R.drawable.language_korean_latin),
+            title = { Text(stringResource(R.string.lyrics_romanize_as_main)) },
+            description = { Text(stringResource(R.string.lyrics_romanize_as_main_desc)) },
+            trailingContent = {
+              EchoSwitch(
+                checked = lyricsRomanizeAsMain,
+                onCheckedChange = onLyricsRomanizeAsMainChange,
+                thumbContent = {
+                  Icon(
+                    painter =
+                      painterResource(
+                        id = if (lyricsRomanizeAsMain) R.drawable.check else R.drawable.close,
+                      ),
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
+              )
+            },
+            onClick = { onLyricsRomanizeAsMainChange(!lyricsRomanizeAsMain) },
+          ),
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == stringResource(R.string.lyrics_provider_priority)),
+            icon = painterResource(R.drawable.lyrics),
+            title = { Text(stringResource(R.string.lyrics_provider_priority)) },
+            description = { Text(stringResource(R.string.lyrics_provider_priority_desc)) },
+            onClick = { showProviderPriorityDialog = true },
+          ),
+        ),
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -1044,34 +1132,68 @@ fun ContentSettings(
       items =
         listOf(
           Material3SettingsItem(
+            isHighlighted = (highlightKey == stringResource(R.string.recommendation_source)),
+            icon = painterResource(R.drawable.explore_outlined),
+            title = { Text(stringResource(R.string.recommendation_source)) },
+            description = {
+              Text(
+                when (recommendationSource) {
+                  RecommendationSource.YOUTUBE ->
+                    stringResource(R.string.recommendation_source_youtube)
+                  RecommendationSource.SPOTIFY ->
+                    stringResource(R.string.recommendation_source_spotify)
+                },
+              )
+            },
+            onClick = {
+              if (recommendationSource == RecommendationSource.YOUTUBE) {
+                if (spotifySpDc.isBlank()) {
+                  // Cannot switch to Spotify if not logged in
+                  scope.launch {
+                    android.widget.Toast.makeText(
+                        context,
+                        R.string.spotify_recommendation_login_required,
+                        android.widget.Toast.LENGTH_LONG,
+                      )
+                      .show()
+                  }
+                } else {
+                  onRecommendationSourceChange(RecommendationSource.SPOTIFY)
+                }
+              } else {
+                onRecommendationSourceChange(RecommendationSource.YOUTUBE)
+              }
+            },
+          ),
+          Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.randomize_home_order)),
             icon = painterResource(R.drawable.shuffle),
             title = { Text(stringResource(R.string.randomize_home_order)) },
             description = { Text(stringResource(R.string.randomize_home_order_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = randomizeHomeOrder,
                 onCheckedChange = onRandomizeHomeOrderChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (randomizeHomeOrder) R.drawable.check else R.drawable.close
+                        id = if (randomizeHomeOrder) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onRandomizeHomeOrderChange(!randomizeHomeOrder) }
+            onClick = { onRandomizeHomeOrderChange(!randomizeHomeOrder) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.top_length)),
             icon = painterResource(R.drawable.trending_up),
             title = { Text(stringResource(R.string.top_length)) },
             description = { Text(lengthTop) },
-            onClick = { showTopLengthDialog = true }
+            onClick = { showTopLengthDialog = true },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.set_quick_picks)),
@@ -1082,38 +1204,74 @@ fun ContentSettings(
                 when (quickPicks) {
                   QuickPicks.QUICK_PICKS -> stringResource(R.string.quick_picks)
                   QuickPicks.LAST_LISTEN -> stringResource(R.string.last_song_listened)
-                }
+                },
               )
             },
-            onClick = { showQuickPicksDialog = true }
+            onClick = { showQuickPicksDialog = true },
           ),
           Material3SettingsItem(
-            isHighlighted = (highlightKey == "Speed Dial"),
-            icon = painterResource(R.drawable.grid_view),
-            title = { Text("Speed Dial") },
-            description = { Text("Show Speed Dial on the Home Screen") },
+            isHighlighted = (highlightKey == stringResource(R.string.home_featured_carousel)),
+            icon = painterResource(R.drawable.album),
+            title = { Text(stringResource(R.string.home_featured_carousel)) },
+            description = { Text(stringResource(R.string.home_featured_carousel_desc)) },
             trailingContent = {
-              Switch(
-                checked = showSpeedDial,
-                onCheckedChange = { onShowSpeedDialChange(it) },
+              EchoSwitch(
+                checked = showHomeHeroCarousel,
+                onCheckedChange = { onShowHomeHeroCarouselChange(it) },
                 colors =
                   SwitchDefaults.colors(
                     checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary
-                  )
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                  ),
               )
             },
-            onClick = { onShowSpeedDialChange(!showSpeedDial) }
-          )
-        )
+            onClick = { onShowHomeHeroCarouselChange(!showHomeHeroCarousel) },
+          ),
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == stringResource(R.string.from_the_community)),
+            icon = painterResource(R.drawable.group_outlined),
+            title = { Text(stringResource(R.string.from_the_community)) },
+            description = { Text(stringResource(R.string.home_community_desc)) },
+            trailingContent = {
+              EchoSwitch(
+                checked = showHomeCommunity,
+                onCheckedChange = { onShowHomeCommunityChange(it) },
+                colors =
+                  SwitchDefaults.colors(
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                  ),
+              )
+            },
+            onClick = { onShowHomeCommunityChange(!showHomeCommunity) },
+          ),
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == stringResource(R.string.mood_and_genres)),
+            icon = painterResource(R.drawable.explore_outlined),
+            title = { Text(stringResource(R.string.mood_and_genres)) },
+            description = { Text(stringResource(R.string.home_mood_and_genres_desc)) },
+            trailingContent = {
+              EchoSwitch(
+                checked = showHomeMoodAndGenres,
+                onCheckedChange = { onShowHomeMoodAndGenresChange(it) },
+                colors =
+                  SwitchDefaults.colors(
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                  ),
+              )
+            },
+            onClick = { onShowHomeMoodAndGenresChange(!showHomeMoodAndGenres) },
+          ),
+        ),
     )
 
     Spacer(modifier = Modifier.height(16.dp))
 
     Spacer(
       Modifier.windowInsetsPadding(
-        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)
-      )
+        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom),
+      ),
     )
   }
 
@@ -1129,6 +1287,6 @@ fun ContentSettings(
           contentDescription = null,
         )
       }
-    }
+    },
   )
 }

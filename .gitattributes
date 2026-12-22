@@ -1,0 +1,43 @@
+# Preserve Dande Music branding, icons, Firebase config, and docs during upstream merges.
+# Enabled locally and in CI with: git config merge.ours.driver true
+
+app/google-services.json merge=ours
+app/src/main/res/values/app_name.xml merge=ours
+app/src/main/res/values/updater_strings.xml merge=ours
+
+# Launcher, notification, and logo assets
+assets/** merge=ours
+Screenshots/** merge=ours
+app/src/main/res/mipmap-*/** merge=ours
+app/src/main/res/drawable/ic_launcher*.png merge=ours
+app/src/main/res/drawable/ic_notification.png merge=ours
+app/src/main/res/drawable/ic_stat_name.png merge=ours
+app/src/main/res/drawable/ic_qs_echo_logo.png merge=ours
+app/src/main/res/drawable/echomusicnotification.png merge=ours
+app/src/main/res/drawable-hdpi/** merge=ours
+app/src/main/res/drawable-mdpi/** merge=ours
+app/src/main/res/drawable-xhdpi/** merge=ours
+app/src/main/res/drawable-xxhdpi/** merge=ours
+app/src/main/res/drawable-xxxhdpi/** merge=ours
+lyrics/src/main/res/drawable/ic_launcher_nobg.png merge=ours
+playback/src/main/res/drawable/ic_launcher_nobg.png merge=ours
+
+# Dande-specific screens and metadata
+app/src/main/kotlin/com/music/echo/ui/component/DynamicHomeBanner.kt merge=ours
+app/src/main/kotlin/com/music/echo/ui/screens/settings/AboutScreen.kt merge=ours
+app/src/main/kotlin/com/music/echo/ui/screens/settings/UpdateSettings.kt merge=ours
+app/src/main/kotlin/com/music/echo/ui/screens/WelcomeDialog.kt merge=ours
+app/src/main/kotlin/com/music/echo/echomusic/component/UpdateAvailableDialog.kt merge=ours
+fastlane/metadata/android/en-US/** merge=ours
+.github/ISSUE_TEMPLATE/** merge=ours
+
+# Dande documentation
+README.md merge=ours
+RELEASE_INFO.md merge=ours
+PRIVACY_POLICY.md merge=ours
+SECURITY.md merge=ours
+SETUP.md merge=ours
+CONTRIBUTING.md merge=ours
+CODE_OF_CONDUCT.md merge=ours
+DESIGN.md merge=ours
+AGENT.md merge=ours

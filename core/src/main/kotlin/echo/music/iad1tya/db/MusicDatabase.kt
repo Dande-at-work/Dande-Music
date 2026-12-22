@@ -14,9 +14,13 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
+import echo.music.iad1tya.db.daos.RecommendationExclusionDao
+import echo.music.iad1tya.db.daos.SongPlayStatsDao
 import echo.music.iad1tya.db.daos.SpeedDialDao
+import echo.music.iad1tya.db.daos.TasteProfileDao
 import echo.music.iad1tya.db.entities.AlbumArtistMap
 import echo.music.iad1tya.db.entities.AlbumEntity
 import echo.music.iad1tya.db.entities.ArtistEntity
@@ -29,15 +33,18 @@ import echo.music.iad1tya.db.entities.PlaylistEntity
 import echo.music.iad1tya.db.entities.PlaylistSongMap
 import echo.music.iad1tya.db.entities.PlaylistSongMapPreview
 import echo.music.iad1tya.db.entities.RecognitionHistory
+import echo.music.iad1tya.db.entities.RecommendationExclusionEntity
 import echo.music.iad1tya.db.entities.RelatedSongMap
 import echo.music.iad1tya.db.entities.SearchHistory
 import echo.music.iad1tya.db.entities.SetVideoIdEntity
 import echo.music.iad1tya.db.entities.SongAlbumMap
 import echo.music.iad1tya.db.entities.SongArtistMap
 import echo.music.iad1tya.db.entities.SongEntity
+import echo.music.iad1tya.db.entities.SongPlayStatsEntity
 import echo.music.iad1tya.db.entities.SortedSongAlbumMap
 import echo.music.iad1tya.db.entities.SortedSongArtistMap
 import echo.music.iad1tya.db.entities.SpeedDialItem
+import echo.music.iad1tya.db.entities.TasteProfileEntity
 import echo.music.iad1tya.extensions.toSQLiteQuery
 import java.time.Instant
 import java.time.LocalDateTime
@@ -51,6 +58,15 @@ class MusicDatabase(
   val speedDialDao: SpeedDialDao
     get() = delegate.speedDialDao
 
+  val songPlayStatsDao: SongPlayStatsDao
+    get() = delegate.songPlayStatsDao
+
+  val recommendationExclusionDao: RecommendationExclusionDao
+    get() = delegate.recommendationExclusionDao
+
+  val tasteProfileDao: TasteProfileDao
+    get() = delegate.tasteProfileDao
+
   val openHelper: SupportSQLiteOpenHelper
     get() = delegate.openHelper
 
@@ -62,12 +78,9 @@ class MusicDatabase(
       transactionExecutor.execute { runInTransaction { block(this@MusicDatabase) } }
     }
 
-  suspend fun withTransaction(block: suspend MusicDatabase.() -> Unit) =
-    with(delegate) {
-      kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        runInTransaction { kotlinx.coroutines.runBlocking { block(this@MusicDatabase) } }
-      }
-    }
+  suspend fun withTransaction(block: suspend MusicDatabase.() -> Unit) = delegate.withTransaction {
+    block(this@MusicDatabase)
+  }
 
   fun close() = delegate.close()
 }
@@ -92,7 +105,11 @@ class MusicDatabase(
       PlayCountEntity::class,
       RecognitionHistory::class,
       SpeedDialItem::class,
-      BeatInfoEntity::class
+      BeatInfoEntity::class,
+      echo.music.iad1tya.db.entities.MixSourceEntity::class,
+      SongPlayStatsEntity::class,
+      RecommendationExclusionEntity::class,
+      TasteProfileEntity::class,
     ],
   views =
     [
@@ -100,7 +117,7 @@ class MusicDatabase(
       SortedSongAlbumMap::class,
       PlaylistSongMapPreview::class,
     ],
-  version = 46,
+  version = 52,
   exportSchema = true,
   autoMigrations =
     [
@@ -137,12 +154,21 @@ class MusicDatabase(
       AutoMigration(from = 35, to = 36),
       AutoMigration(from = 36, to = 37, spec = Migration36To37Spec::class),
       AutoMigration(from = 41, to = 42, spec = Migration41To42::class),
+      AutoMigration(from = 46, to = 47, spec = Migration46To47Spec::class),
+      AutoMigration(from = 47, to = 48, spec = Migration47To48Spec::class),
+      AutoMigration(from = 48, to = 49),
+      AutoMigration(from = 49, to = 50),
+      AutoMigration(from = 50, to = 51),
+      AutoMigration(from = 51, to = 52),
     ],
 )
 @TypeConverters(Converters::class)
 abstract class InternalDatabase : RoomDatabase() {
   abstract val dao: DatabaseDao
   abstract val speedDialDao: SpeedDialDao
+  abstract val songPlayStatsDao: SongPlayStatsDao
+  abstract val recommendationExclusionDao: RecommendationExclusionDao
+  abstract val tasteProfileDao: TasteProfileDao
 
   companion object {
     const val DB_NAME = "song.db"
@@ -187,7 +213,7 @@ abstract class InternalDatabase : RoomDatabase() {
                     Timber.tag("MusicDatabase").e(e, "Failed to set PRAGMA settings")
                   }
                 }
-              }
+              },
             )
             .build(),
       )
@@ -257,13 +283,12 @@ val MIGRATION_1_2 =
       }
       playlistSongMaps.sortBy { it.position }
       val playlistSongCount = mutableMapOf<String, Int>()
-      val renumberedPlaylistSongMaps =
-        playlistSongMaps.map { map ->
-          if (map.playlistId !in playlistSongCount) playlistSongCount[map.playlistId] = 0
-          map.copy(position = playlistSongCount[map.playlistId]!!).also {
-            playlistSongCount[map.playlistId] = playlistSongCount[map.playlistId]!! + 1
-          }
+      val renumberedPlaylistSongMaps = playlistSongMaps.map { map ->
+        if (map.playlistId !in playlistSongCount) playlistSongCount[map.playlistId] = 0
+        map.copy(position = playlistSongCount[map.playlistId]!!).also {
+          playlistSongCount[map.playlistId] = playlistSongCount[map.playlistId]!! + 1
         }
+      }
       playlistSongMaps.clear()
       playlistSongMaps.addAll(renumberedPlaylistSongMaps)
       val songs = mutableListOf<OldSongEntity>()
@@ -316,49 +341,49 @@ val MIGRATION_1_2 =
         "CREATE TABLE IF NOT EXISTS `song_artist_map` (`songId` TEXT NOT NULL, `artistId` TEXT NOT NULL, `position` INTEGER NOT NULL, PRIMARY KEY(`songId`, `artistId`), FOREIGN KEY(`songId`) REFERENCES `song`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`artistId`) REFERENCES `artist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
       )
       db.execSQL(
-        "CREATE INDEX IF NOT EXISTS `index_song_artist_map_songId` ON `song_artist_map` (`songId`)"
+        "CREATE INDEX IF NOT EXISTS `index_song_artist_map_songId` ON `song_artist_map` (`songId`)",
       )
       db.execSQL(
-        "CREATE INDEX IF NOT EXISTS `index_song_artist_map_artistId` ON `song_artist_map` (`artistId`)"
+        "CREATE INDEX IF NOT EXISTS `index_song_artist_map_artistId` ON `song_artist_map` (`artistId`)",
       )
       db.execSQL(
         "CREATE TABLE IF NOT EXISTS `song_album_map` (`songId` TEXT NOT NULL, `albumId` TEXT NOT NULL, `index` INTEGER, PRIMARY KEY(`songId`, `albumId`), FOREIGN KEY(`songId`) REFERENCES `song`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`albumId`) REFERENCES `album`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
       )
       db.execSQL(
-        "CREATE INDEX IF NOT EXISTS `index_song_album_map_songId` ON `song_album_map` (`songId`)"
+        "CREATE INDEX IF NOT EXISTS `index_song_album_map_songId` ON `song_album_map` (`songId`)",
       )
       db.execSQL(
-        "CREATE INDEX IF NOT EXISTS `index_song_album_map_albumId` ON `song_album_map` (`albumId`)"
+        "CREATE INDEX IF NOT EXISTS `index_song_album_map_albumId` ON `song_album_map` (`albumId`)",
       )
       db.execSQL(
         "CREATE TABLE IF NOT EXISTS `album_artist_map` (`albumId` TEXT NOT NULL, `artistId` TEXT NOT NULL, `order` INTEGER NOT NULL, PRIMARY KEY(`albumId`, `artistId`), FOREIGN KEY(`albumId`) REFERENCES `album`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`artistId`) REFERENCES `artist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
       )
       db.execSQL(
-        "CREATE INDEX IF NOT EXISTS `index_album_artist_map_albumId` ON `album_artist_map` (`albumId`)"
+        "CREATE INDEX IF NOT EXISTS `index_album_artist_map_albumId` ON `album_artist_map` (`albumId`)",
       )
       db.execSQL(
-        "CREATE INDEX IF NOT EXISTS `index_album_artist_map_artistId` ON `album_artist_map` (`artistId`)"
+        "CREATE INDEX IF NOT EXISTS `index_album_artist_map_artistId` ON `album_artist_map` (`artistId`)",
       )
       db.execSQL(
         "CREATE TABLE IF NOT EXISTS `playlist_song_map` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playlistId` TEXT NOT NULL, `songId` TEXT NOT NULL, `position` INTEGER NOT NULL, FOREIGN KEY(`playlistId`) REFERENCES `playlist`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`songId`) REFERENCES `song`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
       )
       db.execSQL(
-        "CREATE INDEX IF NOT EXISTS `index_playlist_song_map_playlistId` ON `playlist_song_map` (`playlistId`)"
+        "CREATE INDEX IF NOT EXISTS `index_playlist_song_map_playlistId` ON `playlist_song_map` (`playlistId`)",
       )
       db.execSQL(
-        "CREATE INDEX IF NOT EXISTS `index_playlist_song_map_songId` ON `playlist_song_map` (`songId`)"
+        "CREATE INDEX IF NOT EXISTS `index_playlist_song_map_songId` ON `playlist_song_map` (`songId`)",
       )
       db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `download` (`id` INTEGER NOT NULL, `songId` TEXT NOT NULL, PRIMARY KEY(`id`))"
+        "CREATE TABLE IF NOT EXISTS `download` (`id` INTEGER NOT NULL, `songId` TEXT NOT NULL, PRIMARY KEY(`id`))",
       )
       db.execSQL(
         "CREATE TABLE IF NOT EXISTS `search_history` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `query` TEXT NOT NULL)",
       )
       db.execSQL(
-        "CREATE UNIQUE INDEX IF NOT EXISTS `index_search_history_query` ON `search_history` (`query`)"
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_search_history_query` ON `search_history` (`query`)",
       )
       db.execSQL(
-        "CREATE VIEW `sorted_song_artist_map` AS SELECT * FROM song_artist_map ORDER BY position"
+        "CREATE VIEW `sorted_song_artist_map` AS SELECT * FROM song_artist_map ORDER BY position",
       )
       db.execSQL(
         "CREATE VIEW `playlist_song_map_preview` AS SELECT * FROM playlist_song_map WHERE position <= 3 ORDER BY position",
@@ -545,7 +570,7 @@ val MIGRATION_31_32 =
   RenameColumn(
     tableName = "song",
     fromColumnName = "download_state",
-    toColumnName = "downloadState"
+    toColumnName = "downloadState",
   ),
   RenameColumn(tableName = "song", fromColumnName = "create_date", toColumnName = "createDate"),
   RenameColumn(tableName = "song", fromColumnName = "modify_date", toColumnName = "modifyDate"),
@@ -555,7 +580,7 @@ class Migration5To6 : AutoMigrationSpec {
     db.query("SELECT id FROM playlist WHERE id NOT LIKE 'LP%'").use { cursor ->
       while (cursor.moveToNext()) {
         db.execSQL(
-          "UPDATE playlist SET browseId = '${cursor.getString(0)}' WHERE id = '${cursor.getString(0)}'"
+          "UPDATE playlist SET browseId = '${cursor.getString(0)}' WHERE id = '${cursor.getString(0)}'",
         )
       }
     }
@@ -567,7 +592,7 @@ class Migration6To7 : AutoMigrationSpec {
     db.query("SELECT id, createDate FROM song").use { cursor ->
       while (cursor.moveToNext()) {
         db.execSQL(
-          "UPDATE song SET inLibrary = ${cursor.getLong(1)} WHERE id = '${cursor.getString(0)}'"
+          "UPDATE song SET inLibrary = ${cursor.getLong(1)} WHERE id = '${cursor.getString(0)}'",
         )
       }
     }
@@ -629,10 +654,10 @@ class Migration13To14 : AutoMigrationSpec {
   @SuppressLint("Range")
   override fun onPostMigrate(db: SupportSQLiteDatabase) {
     db.execSQL(
-      "UPDATE playlist SET createdAt = '${Converters().dateToTimestamp(LocalDateTime.now())}'"
+      "UPDATE playlist SET createdAt = '${Converters().dateToTimestamp(LocalDateTime.now())}'",
     )
     db.execSQL(
-      "UPDATE playlist SET lastUpdateTime = '${Converters().dateToTimestamp(LocalDateTime.now())}'"
+      "UPDATE playlist SET lastUpdateTime = '${Converters().dateToTimestamp(LocalDateTime.now())}'",
     )
   }
 }
@@ -770,15 +795,15 @@ val MIGRATION_29_30 =
 
       // Recreate the dropped views
       db.execSQL(
-        "CREATE VIEW `sorted_song_artist_map` AS SELECT * FROM song_artist_map ORDER BY position"
+        "CREATE VIEW `sorted_song_artist_map` AS SELECT * FROM song_artist_map ORDER BY position",
       )
 
       db.execSQL(
-        "CREATE VIEW `sorted_song_album_map` AS SELECT * FROM song_album_map ORDER BY `index`"
+        "CREATE VIEW `sorted_song_album_map` AS SELECT * FROM song_album_map ORDER BY `index`",
       )
 
       db.execSQL(
-        "CREATE VIEW `playlist_song_map_preview` AS SELECT * FROM playlist_song_map WHERE position <= 3 ORDER BY position"
+        "CREATE VIEW `playlist_song_map_preview` AS SELECT * FROM playlist_song_map WHERE position <= 3 ORDER BY position",
       )
     }
   }
@@ -830,48 +855,48 @@ val MIGRATION_27_28 =
       db.execSQL("DROP VIEW IF EXISTS sorted_song_album_map")
       db.execSQL("DROP VIEW IF EXISTS playlist_song_map_preview")
       db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `_new_song` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `duration` INTEGER NOT NULL, `thumbnailUrl` TEXT, `albumId` TEXT, `albumName` TEXT, `explicit` INTEGER NOT NULL DEFAULT 0, `year` INTEGER, `date` INTEGER, `dateModified` INTEGER, `liked` INTEGER NOT NULL, `likedDate` INTEGER, `totalPlayTime` INTEGER NOT NULL, `inLibrary` INTEGER, `dateDownload` INTEGER, `isLocal` INTEGER NOT NULL DEFAULT false, `libraryAddToken` TEXT, `libraryRemoveToken` TEXT, `lyricsOffset` INTEGER NOT NULL DEFAULT 0, `romanizeLyrics` INTEGER NOT NULL DEFAULT true, `isDownloaded` INTEGER NOT NULL DEFAULT 0, `isUploaded` INTEGER NOT NULL DEFAULT false, `isVideo` INTEGER NOT NULL DEFAULT false, PRIMARY KEY(`id`))"
+        "CREATE TABLE IF NOT EXISTS `_new_song` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `duration` INTEGER NOT NULL, `thumbnailUrl` TEXT, `albumId` TEXT, `albumName` TEXT, `explicit` INTEGER NOT NULL DEFAULT 0, `year` INTEGER, `date` INTEGER, `dateModified` INTEGER, `liked` INTEGER NOT NULL, `likedDate` INTEGER, `totalPlayTime` INTEGER NOT NULL, `inLibrary` INTEGER, `dateDownload` INTEGER, `isLocal` INTEGER NOT NULL DEFAULT false, `libraryAddToken` TEXT, `libraryRemoveToken` TEXT, `lyricsOffset` INTEGER NOT NULL DEFAULT 0, `romanizeLyrics` INTEGER NOT NULL DEFAULT true, `isDownloaded` INTEGER NOT NULL DEFAULT 0, `isUploaded` INTEGER NOT NULL DEFAULT false, `isVideo` INTEGER NOT NULL DEFAULT false, PRIMARY KEY(`id`))",
       )
       db.execSQL(
-        "INSERT INTO `_new_song` (`id`,`title`,`duration`,`thumbnailUrl`,`albumId`,`albumName`,`explicit`,`year`,`date`,`dateModified`,`liked`,`likedDate`,`totalPlayTime`,`inLibrary`,`dateDownload`,`isLocal`,`libraryAddToken`,`libraryRemoveToken`,`lyricsOffset`,`romanizeLyrics`,`isDownloaded`,`isUploaded`,`isVideo`) SELECT `id`,`title`,`duration`,`thumbnailUrl`,`albumId`,`albumName`,`explicit`,`year`,`date`,`dateModified`,`liked`,`likedDate`,`totalPlayTime`,`inLibrary`,`dateDownload`,`isLocal`,`libraryAddToken`,`libraryRemoveToken`,$lyricsOffsetSelect,`romanizeLyrics`,`isDownloaded`,`isUploaded`,$isVideoSelect FROM `song`"
+        "INSERT INTO `_new_song` (`id`,`title`,`duration`,`thumbnailUrl`,`albumId`,`albumName`,`explicit`,`year`,`date`,`dateModified`,`liked`,`likedDate`,`totalPlayTime`,`inLibrary`,`dateDownload`,`isLocal`,`libraryAddToken`,`libraryRemoveToken`,`lyricsOffset`,`romanizeLyrics`,`isDownloaded`,`isUploaded`,`isVideo`) SELECT `id`,`title`,`duration`,`thumbnailUrl`,`albumId`,`albumName`,`explicit`,`year`,`date`,`dateModified`,`liked`,`likedDate`,`totalPlayTime`,`inLibrary`,`dateDownload`,`isLocal`,`libraryAddToken`,`libraryRemoveToken`,$lyricsOffsetSelect,`romanizeLyrics`,`isDownloaded`,`isUploaded`,$isVideoSelect FROM `song`",
       )
       db.execSQL("DROP TABLE `song`")
       db.execSQL("ALTER TABLE `_new_song` RENAME TO `song`")
       db.execSQL("CREATE INDEX IF NOT EXISTS `index_song_albumId` ON `song` (`albumId`)")
       db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `_new_artist` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `thumbnailUrl` TEXT, `channelId` TEXT, `lastUpdateTime` INTEGER NOT NULL, `bookmarkedAt` INTEGER, `isLocal` INTEGER NOT NULL DEFAULT false, PRIMARY KEY(`id`))"
+        "CREATE TABLE IF NOT EXISTS `_new_artist` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `thumbnailUrl` TEXT, `channelId` TEXT, `lastUpdateTime` INTEGER NOT NULL, `bookmarkedAt` INTEGER, `isLocal` INTEGER NOT NULL DEFAULT false, PRIMARY KEY(`id`))",
       )
       db.execSQL(
-        "INSERT INTO `_new_artist` (`id`,`name`,`thumbnailUrl`,`channelId`,`lastUpdateTime`,`bookmarkedAt`,`isLocal`) SELECT `id`,`name`,`thumbnailUrl`,`channelId`,`lastUpdateTime`,`bookmarkedAt`,`isLocal` FROM `artist`"
+        "INSERT INTO `_new_artist` (`id`,`name`,`thumbnailUrl`,`channelId`,`lastUpdateTime`,`bookmarkedAt`,`isLocal`) SELECT `id`,`name`,`thumbnailUrl`,`channelId`,`lastUpdateTime`,`bookmarkedAt`,`isLocal` FROM `artist`",
       )
       db.execSQL("DROP TABLE `artist`")
       db.execSQL("ALTER TABLE `_new_artist` RENAME TO `artist`")
       db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `_new_album` (`id` TEXT NOT NULL, `playlistId` TEXT, `title` TEXT NOT NULL, `year` INTEGER, `thumbnailUrl` TEXT, `themeColor` INTEGER, `songCount` INTEGER NOT NULL, `duration` INTEGER NOT NULL, `explicit` INTEGER NOT NULL DEFAULT 0, `lastUpdateTime` INTEGER NOT NULL, `bookmarkedAt` INTEGER, `likedDate` INTEGER, `inLibrary` INTEGER, `isLocal` INTEGER NOT NULL DEFAULT false, `isUploaded` INTEGER NOT NULL DEFAULT false, PRIMARY KEY(`id`))"
+        "CREATE TABLE IF NOT EXISTS `_new_album` (`id` TEXT NOT NULL, `playlistId` TEXT, `title` TEXT NOT NULL, `year` INTEGER, `thumbnailUrl` TEXT, `themeColor` INTEGER, `songCount` INTEGER NOT NULL, `duration` INTEGER NOT NULL, `explicit` INTEGER NOT NULL DEFAULT 0, `lastUpdateTime` INTEGER NOT NULL, `bookmarkedAt` INTEGER, `likedDate` INTEGER, `inLibrary` INTEGER, `isLocal` INTEGER NOT NULL DEFAULT false, `isUploaded` INTEGER NOT NULL DEFAULT false, PRIMARY KEY(`id`))",
       )
       db.execSQL(
-        "INSERT INTO `_new_album` (`id`,`playlistId`,`title`,`year`,`thumbnailUrl`,`themeColor`,`songCount`,`duration`,`explicit`,`lastUpdateTime`,`bookmarkedAt`,`likedDate`,`inLibrary`,`isLocal`,`isUploaded`) SELECT `id`,`playlistId`,`title`,`year`,`thumbnailUrl`,`themeColor`,`songCount`,`duration`,`explicit`,`lastUpdateTime`,`bookmarkedAt`,`likedDate`,`inLibrary`,`isLocal`,`isUploaded` FROM `album`"
+        "INSERT INTO `_new_album` (`id`,`playlistId`,`title`,`year`,`thumbnailUrl`,`themeColor`,`songCount`,`duration`,`explicit`,`lastUpdateTime`,`bookmarkedAt`,`likedDate`,`inLibrary`,`isLocal`,`isUploaded`) SELECT `id`,`playlistId`,`title`,`year`,`thumbnailUrl`,`themeColor`,`songCount`,`duration`,`explicit`,`lastUpdateTime`,`bookmarkedAt`,`likedDate`,`inLibrary`,`isLocal`,`isUploaded` FROM `album`",
       )
       db.execSQL("DROP TABLE `album`")
       db.execSQL("ALTER TABLE `_new_album` RENAME TO `album`")
       db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `_new_playlist` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `browseId` TEXT, `createdAt` INTEGER, `lastUpdateTime` INTEGER, `isEditable` INTEGER NOT NULL DEFAULT true, `bookmarkedAt` INTEGER, `remoteSongCount` INTEGER, `playEndpointParams` TEXT, `thumbnailUrl` TEXT, `shuffleEndpointParams` TEXT, `radioEndpointParams` TEXT, `isLocal` INTEGER NOT NULL DEFAULT false, `isAutoSync` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))"
+        "CREATE TABLE IF NOT EXISTS `_new_playlist` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `browseId` TEXT, `createdAt` INTEGER, `lastUpdateTime` INTEGER, `isEditable` INTEGER NOT NULL DEFAULT true, `bookmarkedAt` INTEGER, `remoteSongCount` INTEGER, `playEndpointParams` TEXT, `thumbnailUrl` TEXT, `shuffleEndpointParams` TEXT, `radioEndpointParams` TEXT, `isLocal` INTEGER NOT NULL DEFAULT false, `isAutoSync` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`id`))",
       )
       db.execSQL(
-        "INSERT INTO `_new_playlist` (`id`,`name`,`browseId`,`createdAt`,`lastUpdateTime`,`isEditable`,`bookmarkedAt`,`remoteSongCount`,`playEndpointParams`,`thumbnailUrl`,`shuffleEndpointParams`,`radioEndpointParams`,`isLocal`) SELECT `id`,`name`,`browseId`,`createdAt`,`lastUpdateTime`,`isEditable`,`bookmarkedAt`,`remoteSongCount`,`playEndpointParams`,`thumbnailUrl`,`shuffleEndpointParams`,`radioEndpointParams`,`isLocal` FROM `playlist`"
+        "INSERT INTO `_new_playlist` (`id`,`name`,`browseId`,`createdAt`,`lastUpdateTime`,`isEditable`,`bookmarkedAt`,`remoteSongCount`,`playEndpointParams`,`thumbnailUrl`,`shuffleEndpointParams`,`radioEndpointParams`,`isLocal`) SELECT `id`,`name`,`browseId`,`createdAt`,`lastUpdateTime`,`isEditable`,`bookmarkedAt`,`remoteSongCount`,`playEndpointParams`,`thumbnailUrl`,`shuffleEndpointParams`,`radioEndpointParams`,`isLocal` FROM `playlist`",
       )
 
       db.execSQL("UPDATE `_new_playlist` SET `isAutoSync` = 0")
       db.execSQL("DROP TABLE `playlist`")
       db.execSQL("ALTER TABLE `_new_playlist` RENAME TO `playlist`")
       db.execSQL(
-        "CREATE VIEW `sorted_song_artist_map` AS SELECT * FROM song_artist_map ORDER BY position"
+        "CREATE VIEW `sorted_song_artist_map` AS SELECT * FROM song_artist_map ORDER BY position",
       )
       db.execSQL(
-        "CREATE VIEW `sorted_song_album_map` AS SELECT * FROM song_album_map ORDER BY `index`"
+        "CREATE VIEW `sorted_song_album_map` AS SELECT * FROM song_album_map ORDER BY `index`",
       )
       db.execSQL(
-        "CREATE VIEW `playlist_song_map_preview` AS SELECT * FROM playlist_song_map WHERE position <= 3 ORDER BY position"
+        "CREATE VIEW `playlist_song_map_preview` AS SELECT * FROM playlist_song_map WHERE position <= 3 ORDER BY position",
       )
     }
   }
@@ -888,13 +913,13 @@ val MIGRATION_28_29 =
       }
 
       db.execSQL(
-        "CREATE VIEW `sorted_song_artist_map` AS SELECT * FROM song_artist_map ORDER BY position"
+        "CREATE VIEW `sorted_song_artist_map` AS SELECT * FROM song_artist_map ORDER BY position",
       )
       db.execSQL(
-        "CREATE VIEW `sorted_song_album_map` AS SELECT * FROM song_album_map ORDER BY `index`"
+        "CREATE VIEW `sorted_song_album_map` AS SELECT * FROM song_album_map ORDER BY `index`",
       )
       db.execSQL(
-        "CREATE VIEW `playlist_song_map_preview` AS SELECT * FROM playlist_song_map WHERE position <= 3 ORDER BY position"
+        "CREATE VIEW `playlist_song_map_preview` AS SELECT * FROM playlist_song_map WHERE position <= 3 ORDER BY position",
       )
     }
   }
@@ -912,13 +937,13 @@ val MIGRATION_37_38 =
   object : Migration(37, 38) {
     override fun migrate(db: SupportSQLiteDatabase) {
       db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `brain_activity_log` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `action` TEXT NOT NULL, `reason` TEXT NOT NULL, `timestamp` INTEGER NOT NULL)"
+        "CREATE TABLE IF NOT EXISTS `brain_activity_log` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `action` TEXT NOT NULL, `reason` TEXT NOT NULL, `timestamp` INTEGER NOT NULL)",
       )
       db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `play_event` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `trackId` TEXT NOT NULL, `startTime` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, `engaged` INTEGER NOT NULL)"
+        "CREATE TABLE IF NOT EXISTS `play_event` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `trackId` TEXT NOT NULL, `startTime` INTEGER NOT NULL, `durationMs` INTEGER NOT NULL, `skipped` INTEGER NOT NULL, `engaged` INTEGER NOT NULL)",
       )
       db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `taste_profile` (`id` INTEGER NOT NULL, `genres` TEXT NOT NULL, `confidence` REAL NOT NULL, `patternsFound` INTEGER NOT NULL, `modelVersion` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+        "CREATE TABLE IF NOT EXISTS `taste_profile` (`id` INTEGER NOT NULL, `genres` TEXT NOT NULL, `confidence` REAL NOT NULL, `patternsFound` INTEGER NOT NULL, `modelVersion` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`id`))",
       )
 
       // Fix missing format.perceptualLoudnessDb column if needed
@@ -963,16 +988,16 @@ val MIGRATION_39_40 =
     override fun migrate(db: SupportSQLiteDatabase) {
       db.execSQL(
         """
-                CREATE TABLE IF NOT EXISTS `beat_info` (
-                    `songId` TEXT NOT NULL,
-                    `bpm` REAL NOT NULL,
-                    `firstBeatOffsetMs` INTEGER NOT NULL,
-                    `confidence` REAL NOT NULL,
-                    `analyzedAt` INTEGER NOT NULL,
-                    PRIMARY KEY(`songId`)
-                )
-                """
-          .trimIndent()
+        CREATE TABLE IF NOT EXISTS `beat_info` (
+            `songId` TEXT NOT NULL,
+            `bpm` REAL NOT NULL,
+            `firstBeatOffsetMs` INTEGER NOT NULL,
+            `confidence` REAL NOT NULL,
+            `analyzedAt` INTEGER NOT NULL,
+            PRIMARY KEY(`songId`)
+        )
+        """
+          .trimIndent(),
       )
     }
   }
@@ -1003,10 +1028,10 @@ val MIGRATION_42_43 =
   object : Migration(42, 43) {
     override fun migrate(db: SupportSQLiteDatabase) {
       db.execSQL(
-        "CREATE TABLE IF NOT EXISTS `_new_playlist` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `browseId` TEXT, `createdAt` INTEGER, `lastUpdateTime` INTEGER, `isEditable` INTEGER NOT NULL DEFAULT true, `bookmarkedAt` INTEGER, `remoteSongCount` INTEGER, `playEndpointParams` TEXT, `thumbnailUrl` TEXT, `shuffleEndpointParams` TEXT, `radioEndpointParams` TEXT, `isLocal` INTEGER NOT NULL DEFAULT false, `isAutoSync` INTEGER NOT NULL DEFAULT false, `isPinned` INTEGER NOT NULL DEFAULT false, PRIMARY KEY(`id`))"
+        "CREATE TABLE IF NOT EXISTS `_new_playlist` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `browseId` TEXT, `createdAt` INTEGER, `lastUpdateTime` INTEGER, `isEditable` INTEGER NOT NULL DEFAULT true, `bookmarkedAt` INTEGER, `remoteSongCount` INTEGER, `playEndpointParams` TEXT, `thumbnailUrl` TEXT, `shuffleEndpointParams` TEXT, `radioEndpointParams` TEXT, `isLocal` INTEGER NOT NULL DEFAULT false, `isAutoSync` INTEGER NOT NULL DEFAULT false, `isPinned` INTEGER NOT NULL DEFAULT false, PRIMARY KEY(`id`))",
       )
       db.execSQL(
-        "INSERT INTO `_new_playlist` (`id`,`name`,`browseId`,`createdAt`,`lastUpdateTime`,`isEditable`,`bookmarkedAt`,`remoteSongCount`,`playEndpointParams`,`thumbnailUrl`,`shuffleEndpointParams`,`radioEndpointParams`,`isLocal`,`isAutoSync`,`isPinned`) SELECT `id`,`name`,`browseId`,`createdAt`,`lastUpdateTime`,`isEditable`,`bookmarkedAt`,`remoteSongCount`,`playEndpointParams`,`thumbnailUrl`,`shuffleEndpointParams`,`radioEndpointParams`,`isLocal`,`isAutoSync`,`isPinned` FROM `playlist`"
+        "INSERT INTO `_new_playlist` (`id`,`name`,`browseId`,`createdAt`,`lastUpdateTime`,`isEditable`,`bookmarkedAt`,`remoteSongCount`,`playEndpointParams`,`thumbnailUrl`,`shuffleEndpointParams`,`radioEndpointParams`,`isLocal`,`isAutoSync`,`isPinned`) SELECT `id`,`name`,`browseId`,`createdAt`,`lastUpdateTime`,`isEditable`,`bookmarkedAt`,`remoteSongCount`,`playEndpointParams`,`thumbnailUrl`,`shuffleEndpointParams`,`radioEndpointParams`,`isLocal`,`isAutoSync`,`isPinned` FROM `playlist`",
       )
       db.execSQL("DROP TABLE `playlist`")
       db.execSQL("ALTER TABLE `_new_playlist` RENAME TO `playlist`")
@@ -1061,3 +1086,62 @@ val MIGRATION_44_45 =
       }
     }
   }
+
+class Migration46To47Spec : AutoMigrationSpec {
+  override fun onPostMigrate(db: SupportSQLiteDatabase) {
+    db.execSQL(
+      """
+      INSERT INTO song_play_stats (trackKey, title, artist, videoId, artworkUrl,
+                                   totalPlayTimeMs, playCount, skipCount, lastPlayedAtMillis)
+      SELECT
+        lower(trim(s.title) || '|' || trim(ifnull(x.artist, ''))),
+        s.title,
+        ifnull(x.artist, ''),
+        s.id,
+        s.thumbnailUrl,
+        sum(e.playTime),
+        count(*),
+        0,
+        max(e.timestamp)
+      FROM event e
+      JOIN song s ON s.id = e.songId
+      LEFT JOIN (
+        SELECT songId, ifnull(group_concat(name, ', '), '') AS artist FROM (
+          SELECT sam.songId AS songId, a.name AS name
+          FROM song_artist_map sam
+          LEFT JOIN artist a ON a.id = sam.artistId
+          ORDER BY sam.songId, sam.position
+        ) GROUP BY songId
+      ) x ON x.songId = s.id
+      WHERE e.playTime > 0
+      GROUP BY lower(trim(s.title) || '|' || trim(ifnull(x.artist, '')))
+      """
+        .trimIndent(),
+    )
+  }
+}
+
+class Migration47To48Spec : AutoMigrationSpec {
+  override fun onPostMigrate(db: SupportSQLiteDatabase) {
+    // Replace any legacy taste_profile table with the schema required by TasteProfileEntity
+    var hasLegacySchema = false
+    db.query("PRAGMA table_info(taste_profile)").use { cursor ->
+      val nameIndex = cursor.getColumnIndex("name")
+      val columnNames = mutableSetOf<String>()
+      while (cursor.moveToNext()) {
+        if (nameIndex >= 0) {
+          columnNames.add(cursor.getString(nameIndex))
+        }
+      }
+      if (columnNames.contains("genres") || !columnNames.contains("topArtistsJson")) {
+        hasLegacySchema = true
+      }
+    }
+    if (hasLegacySchema) {
+      db.execSQL("DROP TABLE IF EXISTS `taste_profile`")
+      db.execSQL(
+        "CREATE TABLE IF NOT EXISTS `taste_profile` (`id` INTEGER NOT NULL, `topArtistsJson` TEXT NOT NULL, `topTracksJson` TEXT NOT NULL, `topGenresJson` TEXT NOT NULL, `confidence` REAL NOT NULL, `updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+      )
+    }
+  }
+}

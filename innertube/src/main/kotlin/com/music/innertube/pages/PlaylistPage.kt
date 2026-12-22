@@ -1,5 +1,6 @@
 package com.music.innertube.pages
 
+import com.music.echo.metadata.cleaner.ApiText
 import com.music.innertube.models.Album
 import com.music.innertube.models.Artist
 import com.music.innertube.models.MusicResponsiveListItemRenderer
@@ -61,14 +62,15 @@ data class PlaylistPage(
             ?.text
             ?.runs
             ?.firstOrNull()
-            ?.text ?: return null,
+            ?.text
+            ?.let(ApiText::clean) ?: return null,
         artists =
           secondaryLineRuns
             ?.firstOrNull()
             ?.oddElements()
             ?.map {
               Artist(
-                name = it.text,
+                name = ApiText.clean(it.text),
                 id = it.navigationEndpoint?.browseEndpoint?.browseId,
               )
             }
@@ -82,8 +84,8 @@ data class PlaylistPage(
             ?.firstOrNull()
             ?.let {
               Album(
-                name = it.text,
-                id = it.navigationEndpoint?.browseEndpoint?.browseId ?: return@let null
+                name = ApiText.clean(it.text),
+                id = it.navigationEndpoint?.browseEndpoint?.browseId ?: return@let null,
               )
             },
         duration =
@@ -128,7 +130,7 @@ data class PlaylistPage(
               ?.watchEndpoint
               ?.playlistSetVideoId,
         libraryAddToken = libraryTokens.addToken,
-        libraryRemoveToken = libraryTokens.removeToken
+        libraryRemoveToken = libraryTokens.removeToken,
       )
     }
   }

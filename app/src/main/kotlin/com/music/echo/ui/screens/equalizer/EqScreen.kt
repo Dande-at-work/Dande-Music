@@ -30,7 +30,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,9 +48,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
+import echo.music.dsp.core.models.SavedEQProfile
 import echo.music.iad1tya.LocalPlayerConnection
 import echo.music.iad1tya.R
-import echo.music.iad1tya.eq.data.SavedEQProfile
+import echo.music.iad1tya.utils.launchSafely
 import timber.log.Timber
 
 @SuppressLint("LocalContextGetResourceValueCall")
@@ -59,7 +59,7 @@ import timber.log.Timber
 fun EqScreen(
   navController: NavController? = null,
   viewModel: EQViewModel = hiltViewModel(),
-  playbackState: PlaybackState? = null
+  playbackState: PlaybackState? = null,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val context = LocalContext.current
@@ -99,7 +99,7 @@ fun EqScreen(
               onError = { error ->
                 Timber.d("Error: Unable to import Custom EQ profile: $fileName")
                 showError = context.getString(R.string.import_error_title) + ": " + error.message
-              }
+              },
             )
           } else {
             showError = context.getString(R.string.error_file_read)
@@ -114,7 +114,7 @@ fun EqScreen(
     profiles = state.profiles,
     activeProfileId = state.activeProfileId,
     onProfileSelected = { viewModel.selectProfile(it) },
-    onImportCustomEQ = { filePickerLauncher.launch("text/plain") },
+    onImportCustomEQ = { filePickerLauncher.launchSafely("text/plain", context) },
     onOpenSystemEqualizer = {
       playerConnection?.let { connection ->
         val intent =
@@ -129,7 +129,7 @@ fun EqScreen(
       }
     },
     onNavigateToAxion = { navController?.navigate("settings/equalizer") },
-    onDeleteProfile = { viewModel.deleteProfile(it) }
+    onDeleteProfile = { viewModel.deleteProfile(it) },
   )
 
   if (showError != null) {
@@ -139,7 +139,7 @@ fun EqScreen(
       text = { Text(showError ?: "") },
       confirmButton = {
         TextButton(onClick = { showError = null }) { Text(stringResource(android.R.string.ok)) }
-      }
+      },
     )
   }
 
@@ -152,7 +152,7 @@ fun EqScreen(
         TextButton(onClick = { viewModel.clearError() }) {
           Text(stringResource(android.R.string.ok))
         }
-      }
+      },
     )
   }
 }
@@ -166,79 +166,104 @@ private fun EqScreenContent(
   onImportCustomEQ: () -> Unit,
   onOpenSystemEqualizer: () -> Unit,
   onNavigateToAxion: () -> Unit,
-  onDeleteProfile: (String) -> Unit
+  onDeleteProfile: (String) -> Unit,
 ) {
-  Surface(
-    shape = MaterialTheme.shapes.extraLarge,
-    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    tonalElevation = 6.dp,
-    modifier = Modifier.fillMaxWidth(0.9f).heightIn(max = 600.dp).padding(vertical = 24.dp)
+  androidx.compose.material3.Card(
+    modifier = Modifier.fillMaxWidth().heightIn(max = 600.dp).padding(24.dp),
+    shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+    colors =
+      androidx.compose.material3.CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surface,
+      ),
+    elevation = androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 8.dp),
   ) {
     Column {
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Column {
           Text(
             text = stringResource(R.string.equalizer_header),
-            style = MaterialTheme.typography.headlineSmall
+            style = MaterialTheme.typography.headlineSmall,
           )
           Text(
             text =
               pluralStringResource(
                 id = R.plurals.profiles_count,
                 count = profiles.size,
-                profiles.size
+                profiles.size,
               ),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
         Row {
           IconButton(onClick = onNavigateToAxion) {
             Icon(
               painter = painterResource(R.drawable.tune),
-              contentDescription = stringResource(R.string.echo_equalizer)
+              contentDescription = stringResource(R.string.echo_equalizer),
             )
           }
           IconButton(onClick = onImportCustomEQ) {
             Icon(
               painter = painterResource(R.drawable.add),
-              contentDescription = stringResource(R.string.import_profile)
+              contentDescription = stringResource(R.string.import_profile),
             )
           }
           IconButton(onClick = onOpenSystemEqualizer) {
             Icon(
               painter = painterResource(R.drawable.equalizer),
-              contentDescription = stringResource(R.string.system_equalizer)
+              contentDescription = stringResource(R.string.system_equalizer),
             )
           }
         }
       }
 
       LazyColumn(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(bottom = 16.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(bottom = 16.dp),
       ) {
         item {
-          NoEqualizationItem(
-            isSelected = activeProfileId == null,
-            onSelected = { onProfileSelected(null) }
-          )
+          androidx.compose.material3.Card(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            colors =
+              androidx.compose.material3.CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+              ),
+            elevation =
+              androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+          ) {
+            NoEqualizationItem(
+              isSelected = activeProfileId == null,
+              onSelected = { onProfileSelected(null) },
+            )
+          }
         }
 
         val customProfiles = profiles.filter { it.isCustom }
 
         if (customProfiles.isNotEmpty()) {
           items(customProfiles) { profile ->
-            EQProfileItem(
-              profile = profile,
-              isSelected = activeProfileId == profile.id,
-              onSelected = { onProfileSelected(profile.id) },
-              onDelete = { onDeleteProfile(profile.id) }
-            )
+            androidx.compose.material3.Card(
+              shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+              colors =
+                androidx.compose.material3.CardDefaults.cardColors(
+                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+              elevation =
+                androidx.compose.material3.CardDefaults.cardElevation(defaultElevation = 0.dp),
+              modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            ) {
+              EQProfileItem(
+                profile = profile,
+                isSelected = activeProfileId == profile.id,
+                onSelected = { onProfileSelected(profile.id) },
+                onDelete = { onDeleteProfile(profile.id) },
+              )
+            }
           }
         }
 
@@ -246,20 +271,20 @@ private fun EqScreenContent(
           item {
             Box(
               modifier = Modifier.fillMaxWidth().padding(32.dp),
-              contentAlignment = Alignment.Center
+              contentAlignment = Alignment.Center,
             ) {
               Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
                   painter = painterResource(R.drawable.equalizer),
                   contentDescription = null,
                   modifier = Modifier.size(48.dp),
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                   text = stringResource(R.string.no_profiles),
                   style = MaterialTheme.typography.titleMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(onClick = onImportCustomEQ) { Text(stringResource(R.string.import_profile)) }
@@ -279,14 +304,18 @@ private fun EqScreenContent(
 @Composable
 private fun NoEqualizationItem(isSelected: Boolean, onSelected: () -> Unit) {
   ListItem(
+    colors =
+      androidx.compose.material3.ListItemDefaults.colors(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+      ),
     headlineContent = {
       Text(
         stringResource(R.string.eq_disabled),
-        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
       )
     },
     leadingContent = { RadioButton(selected = isSelected, onClick = onSelected) },
-    modifier = Modifier.clickable(onClick = onSelected).padding(horizontal = 8.dp)
+    modifier = Modifier.clickable(onClick = onSelected),
   )
 }
 
@@ -295,15 +324,19 @@ private fun EQProfileItem(
   profile: SavedEQProfile,
   isSelected: Boolean,
   onSelected: () -> Unit,
-  onDelete: () -> Unit
+  onDelete: () -> Unit,
 ) {
   var showDeleteDialog by remember { mutableStateOf(false) }
 
   ListItem(
+    colors =
+      androidx.compose.material3.ListItemDefaults.colors(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+      ),
     headlineContent = {
       Text(
         text = profile.deviceModel,
-        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
+        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
       )
     },
     supportingContent = {
@@ -311,8 +344,8 @@ private fun EQProfileItem(
         pluralStringResource(
           id = R.plurals.band_count,
           count = profile.bands.size,
-          profile.bands.size
-        )
+          profile.bands.size,
+        ),
       )
     },
     leadingContent = { RadioButton(selected = isSelected, onClick = onSelected) },
@@ -321,11 +354,11 @@ private fun EQProfileItem(
         Icon(
           painter = painterResource(R.drawable.delete),
           contentDescription = stringResource(R.string.delete_profile_desc),
-          tint = MaterialTheme.colorScheme.error
+          tint = MaterialTheme.colorScheme.error,
         )
       }
     },
-    modifier = Modifier.clickable(onClick = onSelected).padding(horizontal = 8.dp)
+    modifier = Modifier.clickable(onClick = onSelected),
   )
 
   if (showDeleteDialog) {
@@ -338,7 +371,7 @@ private fun EQProfileItem(
           onClick = {
             onDelete()
             showDeleteDialog = false
-          }
+          },
         ) {
           Text(stringResource(android.R.string.ok))
         }
@@ -347,7 +380,7 @@ private fun EQProfileItem(
         TextButton(onClick = { showDeleteDialog = false }) {
           Text(stringResource(android.R.string.cancel))
         }
-      }
+      },
     )
   }
 }

@@ -1,8 +1,10 @@
 package echo.music.iad1tya.ui.screens.playlist
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEachReversed
 import androidx.compose.ui.util.fastSumBy
 import androidx.core.net.toUri
@@ -88,6 +91,7 @@ import echo.music.iad1tya.R
 import echo.music.iad1tya.constants.MyTopFilter
 import echo.music.iad1tya.db.entities.Song
 import echo.music.iad1tya.extensions.toMediaItem
+import echo.music.iad1tya.playback.DownloadUtil
 import echo.music.iad1tya.playback.ExoDownloadService
 import echo.music.iad1tya.playback.queues.ListQueue
 import echo.music.iad1tya.ui.component.DefaultDialog
@@ -101,6 +105,9 @@ import echo.music.iad1tya.ui.component.SortHeader
 import echo.music.iad1tya.ui.menu.SelectionSongMenu
 import echo.music.iad1tya.ui.menu.SongMenu
 import echo.music.iad1tya.ui.menu.TopPlaylistMenu
+import echo.music.iad1tya.ui.theme.NothingTextStyles
+import echo.music.iad1tya.ui.theme.isNothingTheme
+import echo.music.iad1tya.ui.theme.nothing
 import echo.music.iad1tya.ui.utils.backToMain
 import echo.music.iad1tya.utils.listItemShape
 import echo.music.iad1tya.utils.makeTimeString
@@ -143,8 +150,8 @@ fun BottomPlaylistScreen(
       saver =
         listSaver<MutableList<String>, String>(
           save = { it.toList() },
-          restore = { it.toMutableStateList() }
-        )
+          restore = { it.toMutableStateList() },
+        ),
     ) {
       mutableStateListOf()
     }
@@ -191,22 +198,12 @@ fun BottomPlaylistScreen(
       clear()
       songs?.let { addAll(it) }
     }
-    if (songs?.isEmpty() == true) return@LaunchedEffect
+    if (songs.isNullOrEmpty()) {
+      downloadState = Download.STATE_STOPPED
+      return@LaunchedEffect
+    }
     downloadUtil.downloads.collect { downloads ->
-      downloadState =
-        if (songs?.all { downloads[it.song.id]?.state == Download.STATE_COMPLETED } == true) {
-          Download.STATE_COMPLETED
-        } else if (
-          songs?.all {
-            downloads[it.song.id]?.state == Download.STATE_QUEUED ||
-              downloads[it.song.id]?.state == Download.STATE_DOWNLOADING ||
-              downloads[it.song.id]?.state == Download.STATE_COMPLETED
-          } == true
-        ) {
-          Download.STATE_DOWNLOADING
-        } else {
-          Download.STATE_STOPPED
-        }
+      downloadState = DownloadUtil.computeDownloadState(songs?.map { it.song.id }, downloads)
     }
   }
 
@@ -275,7 +272,7 @@ fun BottomPlaylistScreen(
                 downloadState = downloadState,
                 onShowRemoveDownloadDialog = { showRemoveDownloadDialog = true },
                 menuState = menuState,
-                modifier = Modifier.animateItem()
+                modifier = Modifier.animateItem(),
               )
             }
           }
@@ -361,7 +358,7 @@ fun BottomPlaylistScreen(
                         ListQueue(
                           title = name,
                           items = songs!!.map { it.toMediaItem() },
-                          startIndex = songs!!.indexOfFirst { it.id == song.id }
+                          startIndex = songs!!.indexOfFirst { it.id == song.id },
                         ),
                       )
                     }
@@ -374,7 +371,7 @@ fun BottomPlaylistScreen(
                     }
                   },
                 )
-                .animateItem()
+                .animateItem(),
           )
         }
       }
@@ -384,11 +381,11 @@ fun BottomPlaylistScreen(
     DraggableScrollbar(
       modifier =
         Modifier.padding(
-            LocalPlayerAwareWindowInsets.current.union(WindowInsets.ime).asPaddingValues()
+            LocalPlayerAwareWindowInsets.current.union(WindowInsets.ime).asPaddingValues(),
           )
           .align(Alignment.CenterEnd),
       scrollState = state,
-      headerItems = 2
+      headerItems = 2,
     )
 
     TopAppBar(
@@ -397,7 +394,7 @@ fun BottomPlaylistScreen(
           inSelectMode -> {
             Text(
               text = pluralStringResource(R.plurals.n_song, selection.size, selection.size),
-              style = MaterialTheme.typography.titleLarge
+              style = MaterialTheme.typography.titleLarge,
             )
           }
           isSearching -> {
@@ -407,7 +404,7 @@ fun BottomPlaylistScreen(
               placeholder = {
                 Text(
                   text = stringResource(R.string.search),
-                  style = MaterialTheme.typography.titleLarge
+                  style = MaterialTheme.typography.titleLarge,
                 )
               },
               singleLine = true,
@@ -421,7 +418,7 @@ fun BottomPlaylistScreen(
                   unfocusedIndicatorColor = Color.Transparent,
                   disabledIndicatorColor = Color.Transparent,
                 ),
-              modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
+              modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             )
           }
           else -> {
@@ -450,12 +447,12 @@ fun BottomPlaylistScreen(
             if (!isSearching && !inSelectMode) {
               navController.backToMain()
             }
-          }
+          },
         ) {
           Icon(
             painter =
               painterResource(if (inSelectMode) R.drawable.close else R.drawable.arrow_back),
-            contentDescription = null
+            contentDescription = null,
           )
         }
       },
@@ -470,7 +467,7 @@ fun BottomPlaylistScreen(
                 selection.clear()
                 selection.addAll(filteredSongs.map { it.id })
               }
-            }
+            },
           )
           IconButton(
             enabled = selection.isNotEmpty(),
@@ -491,7 +488,7 @@ fun BottomPlaylistScreen(
             Icon(painter = painterResource(R.drawable.search), contentDescription = null)
           }
         }
-      }
+      },
     )
   }
 }
@@ -504,20 +501,27 @@ private fun BottomPlaylistHeader(
   downloadState: Int,
   onShowRemoveDownloadDialog: () -> Unit,
   menuState: echo.music.iad1tya.ui.component.MenuState,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
 ) {
+  val isNothing = MaterialTheme.isNothingTheme
+  val nothingTokens = MaterialTheme.nothing
   val playerConnection = LocalPlayerConnection.current ?: return
   val context = LocalContext.current
+  val downloadUtil = LocalDownloadUtil.current
 
   Column(
-    modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
-    horizontalAlignment = Alignment.CenterHorizontally
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .background(if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.surface),
+    horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Spacer(Modifier.height(50.dp))
 
+    val coverShape = RoundedCornerShape(if (isNothing) 22.dp else 8.dp)
     Box(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 48.dp),
-      contentAlignment = Alignment.Center
+      contentAlignment = Alignment.Center,
     ) {
       AsyncImage(
         model = songs[0].thumbnailUrl,
@@ -525,10 +529,13 @@ private fun BottomPlaylistHeader(
         modifier =
           Modifier.then(
               if (LocalConfiguration.current.screenWidthDp > 600) Modifier.size(300.dp)
-              else Modifier.fillMaxWidth().aspectRatio(1f)
+              else Modifier.fillMaxWidth().aspectRatio(1f),
             )
-            .clip(RoundedCornerShape(8.dp)),
-        contentScale = ContentScale.Crop
+            .clip(coverShape)
+            .then(
+              if (isNothing) Modifier.border(1.dp, nothingTokens.border, coverShape) else Modifier,
+            ),
+        contentScale = ContentScale.Crop,
       )
     }
 
@@ -536,23 +543,25 @@ private fun BottomPlaylistHeader(
 
     Column(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp).padding(bottom = 16.dp),
-      horizontalAlignment = Alignment.CenterHorizontally
+      horizontalAlignment = Alignment.CenterHorizontally,
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
           painter = painterResource(R.drawable.queue_music),
           contentDescription = null,
-          modifier = Modifier.size(30.dp),
-          tint = MaterialTheme.colorScheme.onSurface
+          modifier = Modifier.size(if (isNothing) 24.dp else 30.dp),
+          tint = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
         )
         Spacer(Modifier.width(8.dp))
         Text(
-          text = name,
-          style = MaterialTheme.typography.headlineMedium,
+          text = if (isNothing) name.uppercase() else name,
+          style =
+            if (isNothing) NothingTextStyles.screenTitle.copy(fontSize = 24.sp)
+            else MaterialTheme.typography.headlineMedium,
           fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onSurface,
+          color = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
           maxLines = 2,
-          overflow = TextOverflow.Ellipsis
+          overflow = TextOverflow.Ellipsis,
         )
       }
 
@@ -561,7 +570,7 @@ private fun BottomPlaylistHeader(
       Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
       ) {
         Button(
           onClick = {
@@ -569,33 +578,40 @@ private fun BottomPlaylistHeader(
               ListQueue(
                 title = name,
                 items = songs.shuffled().map { it.toMediaItem() },
-              )
+              ),
             )
           },
-          shape = ButtonDefaults.shape,
+          shape = if (isNothing) CircleShape else ButtonDefaults.shape,
+          border = if (isNothing) BorderStroke(1.dp, nothingTokens.border) else null,
           colors =
             ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.surfaceVariant,
-              contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+              containerColor =
+                if (isNothing) nothingTokens.surface2 else MaterialTheme.colorScheme.surfaceVariant,
+              contentColor =
+                if (isNothing) nothingTokens.textPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
             ),
           contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
-          modifier = Modifier.weight(1f)
+          modifier = Modifier.weight(1f),
         ) {
           Row(
             horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
               painter = painterResource(R.drawable.shuffle),
               contentDescription = null,
-              modifier = Modifier.size(20.dp)
+              modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
-              text = stringResource(R.string.shuffle),
-              style = MaterialTheme.typography.labelLarge,
+              text =
+                if (isNothing) stringResource(R.string.shuffle).uppercase()
+                else stringResource(R.string.shuffle),
+              style =
+                if (isNothing) NothingTextStyles.monoBadge else MaterialTheme.typography.labelLarge,
               maxLines = 1,
-              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+              overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
           }
         }
@@ -606,30 +622,38 @@ private fun BottomPlaylistHeader(
               ListQueue(
                 title = name,
                 items = songs.map { it.toMediaItem() },
-              )
+              ),
             )
           },
-          shape = ButtonDefaults.shape,
+          shape = if (isNothing) CircleShape else ButtonDefaults.shape,
           colors =
             ButtonDefaults.buttonColors(
-              containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary
+              containerColor =
+                if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.primary,
+              contentColor =
+                if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.onPrimary,
             ),
           contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
-          modifier = Modifier.weight(1f)
+          modifier = Modifier.weight(1f),
         ) {
           Row(
             horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
               painter = painterResource(R.drawable.play),
               contentDescription = null,
               modifier = Modifier.size(20.dp),
-              tint = MaterialTheme.colorScheme.onPrimary
+              tint = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.onPrimary,
             )
             Spacer(Modifier.width(8.dp))
-            Text(text = stringResource(R.string.play), style = MaterialTheme.typography.labelLarge)
+            Text(
+              text =
+                if (isNothing) stringResource(R.string.play).uppercase()
+                else stringResource(R.string.play),
+              style =
+                if (isNothing) NothingTextStyles.monoBadge else MaterialTheme.typography.labelLarge,
+            )
           }
         }
 
@@ -640,49 +664,55 @@ private fun BottomPlaylistHeader(
                 downloadState = downloadState,
                 onQueue = { playerConnection.addToQueue(songs.map { it.toMediaItem() }) },
                 onDownload = {
-                  when (downloadState) {
-                    Download.STATE_COMPLETED -> onShowRemoveDownloadDialog()
-                    Download.STATE_DOWNLOADING -> {
-                      songs.forEach { song ->
-                        DownloadService.sendRemoveDownload(
-                          context,
-                          ExoDownloadService::class.java,
-                          song.id,
-                          false,
-                        )
-                      }
+                  val downloads = downloadUtil.downloads.value
+                  val missingSongs = songs.filter { song ->
+                    !DownloadUtil.hasDownload(song.id, downloads)
+                  }
+                  if (missingSongs.isNotEmpty()) {
+                    missingSongs.forEach { song ->
+                      val downloadRequest =
+                        DownloadRequest.Builder(song.id, song.id.toUri())
+                          .setCustomCacheKey(song.id)
+                          .setData(song.title.toByteArray())
+                          .build()
+                      DownloadService.sendAddDownload(
+                        context,
+                        ExoDownloadService::class.java,
+                        downloadRequest,
+                        false,
+                      )
                     }
-                    else -> {
-                      songs.forEach { song ->
-                        val downloadRequest =
-                          DownloadRequest.Builder(song.id, song.id.toUri())
-                            .setCustomCacheKey(song.id)
-                            .setData(song.title.toByteArray())
-                            .build()
-                        DownloadService.sendAddDownload(
-                          context,
-                          ExoDownloadService::class.java,
-                          downloadRequest,
-                          false,
-                        )
-                      }
+                  } else if (downloadState == Download.STATE_COMPLETED) {
+                    onShowRemoveDownloadDialog()
+                  } else {
+                    songs.forEach { song ->
+                      DownloadService.sendRemoveDownload(
+                        context,
+                        ExoDownloadService::class.java,
+                        song.id,
+                        false,
+                      )
                     }
                   }
                 },
-                onDismiss = { menuState.dismiss() }
+                onDismiss = { menuState.dismiss() },
               )
             }
           },
           shape = CircleShape,
-          color = MaterialTheme.colorScheme.surfaceVariant,
-          modifier = Modifier.size(48.dp)
+          color =
+            if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceVariant,
+          border = if (isNothing) BorderStroke(1.dp, nothingTokens.border) else null,
+          modifier = Modifier.size(48.dp),
         ) {
           Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
             Icon(
               painter = painterResource(R.drawable.more_vert),
               contentDescription = null,
               modifier = Modifier.size(20.dp),
-              tint = MaterialTheme.colorScheme.onSurfaceVariant
+              tint =
+                if (isNothing) nothingTokens.textPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
         }
@@ -690,17 +720,19 @@ private fun BottomPlaylistHeader(
 
       Spacer(Modifier.height(16.dp))
 
+      val bottomStats = buildString {
+        append(pluralStringResource(R.plurals.n_song, songs.size, songs.size))
+        if (likeLength > 0) {
+          append(" • ")
+          append(makeTimeString(likeLength * 1000L))
+        }
+      }
       Text(
-        text =
-          buildString {
-            append(pluralStringResource(R.plurals.n_song, songs.size, songs.size))
-            if (likeLength > 0) {
-              append(" • ")
-              append(makeTimeString(likeLength * 1000L))
-            }
-          },
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        text = if (isNothing) bottomStats.uppercase() else bottomStats,
+        style = if (isNothing) NothingTextStyles.monoIndex else MaterialTheme.typography.bodyMedium,
+        color =
+          if (isNothing) nothingTokens.textSecondary
+          else MaterialTheme.colorScheme.onSurfaceVariant,
       )
 
       Spacer(Modifier.height(16.dp))
@@ -711,11 +743,11 @@ private fun BottomPlaylistHeader(
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSurface,
-          modifier = Modifier.padding(bottom = 8.dp)
+          modifier = Modifier.padding(bottom = 8.dp),
         )
         ExpandableText(
           text = stringResource(R.string.bottom_playlist_description, name, songs.size),
-          collapsedMaxLines = 3
+          collapsedMaxLines = 3,
         )
       }
     }

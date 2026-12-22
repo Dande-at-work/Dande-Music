@@ -46,6 +46,7 @@ import echo.music.iad1tya.ui.menu.CsvColumnMappingDialog
 import echo.music.iad1tya.ui.menu.CsvImportProgressDialog
 import echo.music.iad1tya.ui.menu.LoadingScreen
 import echo.music.iad1tya.ui.utils.backToMain
+import echo.music.iad1tya.utils.launchSafely
 import echo.music.iad1tya.viewmodels.BackupRestoreViewModel
 import echo.music.iad1tya.viewmodels.ConvertedSongLog
 import echo.music.iad1tya.viewmodels.CsvImportState
@@ -57,7 +58,7 @@ import kotlinx.coroutines.launch
 
 enum class BackupSubScreen {
   MAIN,
-  IMPORT
+  IMPORT,
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,7 +89,7 @@ fun BackupAndRestore(
 
   val backupLauncher =
     rememberLauncherForActivityResult(
-      ActivityResultContracts.CreateDocument("application/octet-stream")
+      ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
       if (uri != null) {
         coroutineScope.launch { viewModel.backup(context, uri) }
@@ -133,15 +134,15 @@ fun BackupAndRestore(
   Crossfade(targetState = currentScreen, label = "BackupSubScreen") { screen ->
     Column(
       Modifier.windowInsetsPadding(
-          LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)
+          LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal),
         )
         .verticalScroll(rememberScrollState())
-        .padding(horizontal = 16.dp)
+        .padding(horizontal = 16.dp),
     ) {
       Spacer(
         Modifier.windowInsetsPadding(
-          LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top)
-        )
+          LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top),
+        ),
       )
 
       when (screen) {
@@ -158,26 +159,27 @@ fun BackupAndRestore(
                   icon = painterResource(R.drawable.backup),
                   onClick = {
                     val formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
-                    backupLauncher.launch(
+                    backupLauncher.launchSafely(
                       "${context.getString(R.string.app_name)}_${
                                             LocalDateTime.now().format(formatter)
-                                        }.backup"
+                                        }.backup",
+                      context,
                     )
-                  }
+                  },
                 ),
                 Material3SettingsItem(
                   title = { Text("Import") },
                   description = { Text("Restore data from backups or other sources") },
                   icon = painterResource(R.drawable.restore),
-                  onClick = { currentScreen = BackupSubScreen.IMPORT }
+                  onClick = { currentScreen = BackupSubScreen.IMPORT },
                 ),
                 Material3SettingsItem(
                   title = { Text("Import from Spotify") },
                   description = { Text(stringResource(R.string.spotify_import_desc)) },
                   icon = painterResource(R.drawable.ic_spotify),
-                  onClick = { navController.navigate("settings/spotify_import") }
-                )
-              )
+                  onClick = { navController.navigate("settings/spotify_import") },
+                ),
+              ),
           )
         }
         BackupSubScreen.IMPORT -> {
@@ -191,36 +193,39 @@ fun BackupAndRestore(
                 Material3SettingsItem(
                   title = { Text("Import from local file") },
                   icon = painterResource(R.drawable.restore),
-                  onClick = { restoreLauncher.launch(arrayOf("application/octet-stream")) }
+                  onClick = {
+                    restoreLauncher.launchSafely(arrayOf("application/octet-stream"), context)
+                  },
                 ),
                 Material3SettingsItem(
                   title = { Text("Import 'm3u' Playlist") },
                   icon = painterResource(R.drawable.playlist_add),
-                  onClick = { importM3uLauncherOnline.launch(arrayOf("audio/*")) }
+                  onClick = { importM3uLauncherOnline.launchSafely(arrayOf("audio/*"), context) },
                 ),
                 Material3SettingsItem(
                   title = { Text("Import 'csv' Playlist") },
                   icon = painterResource(R.drawable.playlist_add),
                   onClick = {
-                    importPlaylistFromCsv.launch(
+                    importPlaylistFromCsv.launchSafely(
                       arrayOf(
                         "text/csv",
                         "text/comma-separated-values",
                         "application/csv",
-                        "text/plain"
-                      )
+                        "text/plain",
+                      ),
+                      context,
                     )
-                  }
-                )
-              )
+                  },
+                ),
+              ),
           )
         }
       }
 
       Spacer(
         Modifier.windowInsetsPadding(
-          LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)
-        )
+          LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom),
+        ),
       )
     }
   }
@@ -248,7 +253,7 @@ fun BackupAndRestore(
           contentDescription = null,
         )
       }
-    }
+    },
   )
 
   AddToPlaylistDialogOnline(
@@ -258,7 +263,7 @@ fun BackupAndRestore(
     songs = importedSongs,
     onDismiss = { showChoosePlaylistDialogOnline = false },
     onProgressStart = { newVal -> isProgressStarted = newVal },
-    onPercentageChange = { newPercentage -> progressPercentage = newPercentage }
+    onPercentageChange = { newPercentage -> progressPercentage = newPercentage },
   )
 
   LaunchedEffect(progressPercentage, isProgressStarted) {

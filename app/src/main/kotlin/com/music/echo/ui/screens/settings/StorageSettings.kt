@@ -1,8 +1,6 @@
 package echo.music.iad1tya.ui.screens.settings
 
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,15 +46,18 @@ import echo.music.iad1tya.LocalPlayerAwareWindowInsets
 import echo.music.iad1tya.LocalPlayerConnection
 import echo.music.iad1tya.R
 import echo.music.iad1tya.constants.ExportDirectoryUriKey
+import echo.music.iad1tya.constants.ExportingSongIdsKey
 import echo.music.iad1tya.constants.MaxImageCacheSizeKey
 import echo.music.iad1tya.constants.MaxSongCacheSizeKey
 import echo.music.iad1tya.extensions.tryOrNull
+import echo.music.iad1tya.playback.AudioExportService
 import echo.music.iad1tya.ui.component.ActionPromptDialog
 import echo.music.iad1tya.ui.component.IconButton
 import echo.music.iad1tya.ui.component.Material3SettingsGroup
 import echo.music.iad1tya.ui.component.Material3SettingsItem
 import echo.music.iad1tya.ui.utils.backToMain
 import echo.music.iad1tya.ui.utils.formatFileSize
+import echo.music.iad1tya.utils.launchSafely
 import echo.music.iad1tya.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -72,7 +73,7 @@ fun StorageSettings(
   navController: NavController,
   scrollBehavior: TopAppBarScrollBehavior,
   autoOpenExportPicker: Boolean = false,
-  highlightKey: String? = null
+  highlightKey: String? = null,
 ) {
   val scrollState = androidx.compose.foundation.rememberScrollState()
 
@@ -94,69 +95,39 @@ fun StorageSettings(
       key = ExportDirectoryUriKey,
       defaultValue = "",
     )
+  val exportingSongIds by rememberPreference(ExportingSongIdsKey, "")
   val exportDirectoryLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
       if (uri != null) {
-        context.contentResolver.takePersistableUriPermission(
-          uri,
-          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-        )
-        onExportDirectoryUriChange(uri.toString())
-      }
-    }
-
-  val isPickerSupported =
-    remember(context) {
-      when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> true
-        else -> {
-          val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-          context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null
+        try {
+          context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        } catch (e: SecurityException) {
+          Timber.w(e, "Unable to persist export directory permission")
+          Toast.makeText(context, R.string.system_picker_unavailable, Toast.LENGTH_LONG).show()
+          return@rememberLauncherForActivityResult
         }
-      }.also { supported ->
-        Timber.d("OPEN_DOCUMENT_TREE supported: $supported (API ${Build.VERSION.SDK_INT})")
+        onExportDirectoryUriChange(uri.toString())
       }
     }
 
   val pickerNotAvailableMsg = stringResource(R.string.picker_not_available)
   val exportDirUnavailableMsg = stringResource(R.string.export_directory_unavailable)
 
-  val launchExportPicker: () -> Unit =
-    remember(
-      isPickerSupported,
-      exportDirectoryLauncher,
-      onExportDirectoryUriChange,
-      pickerNotAvailableMsg,
-      exportDirUnavailableMsg
-    ) {
-      {
-        if (isPickerSupported) {
-          try {
-            exportDirectoryLauncher.launch(null)
-          } catch (e: android.content.ActivityNotFoundException) {
-            Timber.e(e, "Document picker launch failed despite resolveActivity check")
-            val fallbackDir = context.getExternalFilesDir(null)
-            if (fallbackDir != null) {
-              onExportDirectoryUriChange(fallbackDir.toUri().toString())
-              Toast.makeText(context, pickerNotAvailableMsg, Toast.LENGTH_LONG).show()
-            } else {
-              Timber.e("getExternalFilesDir returned null on catch block")
-              Toast.makeText(context, exportDirUnavailableMsg, Toast.LENGTH_LONG).show()
-            }
-          }
-        } else {
-          Timber.w("OPEN_DOCUMENT_TREE not supported on this device, using fallback")
-          val fallbackDir = context.getExternalFilesDir(null)
-          if (fallbackDir != null) {
-            onExportDirectoryUriChange(fallbackDir.toUri().toString())
-            Toast.makeText(context, pickerNotAvailableMsg, Toast.LENGTH_LONG).show()
-          } else {
-            Timber.e("getExternalFilesDir returned null on else block")
-            Toast.makeText(context, exportDirUnavailableMsg, Toast.LENGTH_LONG).show()
-          }
-        }
+  val launchExportPicker: () -> Unit = {
+    exportDirectoryLauncher.launchSafely(null) {
+      val fallbackDir = context.getExternalFilesDir(null)
+      if (fallbackDir != null) {
+        onExportDirectoryUriChange(fallbackDir.toUri().toString())
+        Toast.makeText(context, pickerNotAvailableMsg, Toast.LENGTH_LONG).show()
+      } else {
+        Timber.e("getExternalFilesDir returned null after picker launch failure")
+        Toast.makeText(context, exportDirUnavailableMsg, Toast.LENGTH_LONG).show()
       }
     }
+  }
   var exportPickerAutoOpened by remember { mutableStateOf(false) }
   LaunchedEffect(autoOpenExportPicker) {
     if (autoOpenExportPicker && !exportPickerAutoOpened) {
@@ -238,12 +209,12 @@ fun StorageSettings(
         androidx.media3.exoplayer.offline.DownloadService.sendRemoveAllDownloads(
           context,
           echo.music.iad1tya.playback.ExoDownloadService::class.java,
-          false
+          false,
         )
         clearDownloads = false
       },
       onCancel = { clearDownloads = false },
-      content = { Text(text = stringResource(R.string.clear_downloads_dialog)) }
+      content = { Text(text = stringResource(R.string.clear_downloads_dialog)) },
     )
   }
   if (clearCacheDialog) {
@@ -257,7 +228,7 @@ fun StorageSettings(
         clearCacheDialog = false
       },
       onCancel = { clearCacheDialog = false },
-      content = { Text(text = stringResource(R.string.clear_song_cache_dialog)) }
+      content = { Text(text = stringResource(R.string.clear_song_cache_dialog)) },
     )
   }
   if (clearImageCacheDialog) {
@@ -292,7 +263,7 @@ fun StorageSettings(
         clearImageCacheDialog = false
       },
       onCancel = { clearImageCacheDialog = false },
-      content = { Text(text = stringResource(R.string.clear_image_cache_dialog)) }
+      content = { Text(text = stringResource(R.string.clear_image_cache_dialog)) },
     )
   }
 
@@ -302,7 +273,11 @@ fun StorageSettings(
       title = { Text(stringResource(R.string.cache_size_warning_title)) },
       text = {
         Text(
-          stringResource(R.string.cache_size_warning_message, formatFileSize(cacheUsage), cacheType)
+          stringResource(
+            R.string.cache_size_warning_message,
+            formatFileSize(cacheUsage),
+            cacheType,
+          ),
         )
       },
       confirmButton = {
@@ -310,11 +285,11 @@ fun StorageSettings(
           onClick = {
             onConfirmAction()
             showCacheWarningDialog = false
-          }
+          },
         ) {
           Text(
             stringResource(R.string.cache_size_warning_confirm),
-            color = MaterialTheme.colorScheme.error
+            color = MaterialTheme.colorScheme.error,
           )
         }
       },
@@ -322,19 +297,21 @@ fun StorageSettings(
         TextButton(onClick = { showCacheWarningDialog = false }) {
           Text(stringResource(id = android.R.string.cancel))
         }
-      }
+      },
     )
   }
 
   Column(
     Modifier.windowInsetsPadding(
-        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)
+        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal),
       )
       .verticalScroll(scrollState)
-      .padding(horizontal = 16.dp)
+      .padding(horizontal = 16.dp),
   ) {
     Spacer(
-      Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top))
+      Modifier.windowInsetsPadding(
+        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top),
+      ),
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -348,14 +325,14 @@ fun StorageSettings(
             isHighlighted = (highlightKey == stringResource(R.string.downloaded_songs)),
             icon = painterResource(R.drawable.storage),
             title = { Text(stringResource(R.string.downloaded_songs)) },
-            description = { Text(text = formatFileSize(downloadCacheSize)) }
+            description = { Text(text = formatFileSize(downloadCacheSize)) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.clear_all_downloads)),
             icon = painterResource(R.drawable.clear_all),
             title = { Text(stringResource(R.string.clear_all_downloads)) },
             description = { Text(stringResource(R.string.clear_all_downloads_desc)) },
-            onClick = { clearDownloads = true }
+            onClick = { clearDownloads = true },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.export_directory)),
@@ -368,13 +345,29 @@ fun StorageSettings(
                     stringResource(R.string.not_set)
                   } else {
                     exportDirectoryUri
-                  }
+                  },
               )
             },
-            onClick = { launchExportPicker() }
-          )
-        )
+            onClick = { launchExportPicker() },
+          ),
+        ),
     )
+
+    if (exportingSongIds.isNotBlank()) {
+      Spacer(modifier = Modifier.height(16.dp))
+      Material3SettingsGroup(
+        scrollState = scrollState,
+        items =
+          listOf(
+            Material3SettingsItem(
+              icon = painterResource(R.drawable.close),
+              title = { Text(stringResource(R.string.cancel_exports)) },
+              description = { Text(stringResource(R.string.exporting)) },
+              onClick = { AudioExportService.cancelAll(context) },
+            ),
+          ),
+      )
+    }
 
     Spacer(modifier = Modifier.height(16.dp))
 
@@ -388,9 +381,9 @@ fun StorageSettings(
             icon = painterResource(R.drawable.cached),
             title = { Text(stringResource(R.string.clear_song_cache)) },
             description = { Text("${formatFileSize(playerCacheSize)} used") },
-            onClick = { clearCacheDialog = true }
-          )
-        )
+            onClick = { clearCacheDialog = true },
+          ),
+        ),
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -405,16 +398,16 @@ fun StorageSettings(
             icon = painterResource(R.drawable.image),
             title = { Text(stringResource(R.string.clear_image_cache)) },
             description = { Text("${formatFileSize(imageCacheSize)} used") },
-            onClick = { clearImageCacheDialog = true }
-          )
-        )
+            onClick = { clearImageCacheDialog = true },
+          ),
+        ),
     )
     Spacer(Modifier.padding(bottom = 30.dp))
 
     Spacer(
       Modifier.windowInsetsPadding(
-        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)
-      )
+        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom),
+      ),
     )
   }
 
@@ -430,6 +423,6 @@ fun StorageSettings(
           contentDescription = null,
         )
       }
-    }
+    },
   )
 }

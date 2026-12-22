@@ -5,11 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import echo.music.iad1tya.eq.EqualizerService
-import echo.music.iad1tya.eq.data.EQProfileRepository
-import echo.music.iad1tya.eq.data.FilterType
-import echo.music.iad1tya.eq.data.ParametricEQBand
-import echo.music.iad1tya.eq.data.SavedEQProfile
+import echo.music.dsp.controller.DspController
+import echo.music.dsp.core.models.FilterType
+import echo.music.dsp.core.models.ParametricEQBand
+import echo.music.dsp.core.models.SavedEQProfile
+import echo.music.dsp.data.EQProfileRepository
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,8 +23,8 @@ class AxionEqViewModel
 @Inject
 constructor(
   @ApplicationContext private val context: Context,
-  private val equalizerService: EqualizerService,
-  private val eqProfileRepository: EQProfileRepository
+  private val dspController: DspController,
+  private val eqProfileRepository: EQProfileRepository,
 ) : ViewModel() {
 
   private val prefs = context.getSharedPreferences("echo_eq_prefs", Context.MODE_PRIVATE)
@@ -62,7 +62,7 @@ constructor(
       applyToService()
     } else {
       viewModelScope.launch { eqProfileRepository.setActiveProfile(null) }
-      equalizerService.disable()
+      dspController.disableEqualizer()
     }
   }
 
@@ -108,7 +108,7 @@ constructor(
             gain = f.toDouble() / 50.0,
             q = 1.41,
             filterType = FilterType.PK,
-            enabled = true
+            enabled = true,
           )
         }
 
@@ -121,7 +121,7 @@ constructor(
           bands = bands,
           preamp = 0.0,
           isCustom = true,
-          isActive = true
+          isActive = true,
         )
 
       eqProfileRepository.saveProfile(profile)
@@ -143,7 +143,7 @@ constructor(
             gain = f.toDouble() / 50.0,
             q = 1.41,
             filterType = FilterType.PK,
-            enabled = true
+            enabled = true,
           )
         }
 
@@ -155,13 +155,13 @@ constructor(
           bands = bands,
           preamp = 0.0,
           isCustom = false,
-          isActive = true
+          isActive = true,
         )
 
       eqProfileRepository.saveProfile(profile)
       eqProfileRepository.setActiveProfile(profile.id)
 
-      equalizerService.applyProfile(profile)
+      dspController.applyProfile(profile)
     }
   }
 }

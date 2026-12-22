@@ -28,5 +28,7 @@ data class MusicCarouselShelfRenderer(
     val musicResponsiveListItemRenderer: MusicResponsiveListItemRenderer?,
     val musicNavigationButtonRenderer:
       MusicNavigationButtonRenderer?, // navigation button in explore tab
+    val musicShuffleRenderer: MusicShuffleRenderer?,
+    val musicMultiRowListItemRenderer: MusicMultiRowListItemRenderer? = null, // podcast episode
   )
 }

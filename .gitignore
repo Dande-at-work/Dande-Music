@@ -37,3 +37,11 @@ lastfm-empty/build/
 
 # Attachments
 attachments/
+
+# Reference source repositories (never commit)
+BitChord-main/
+ArchiveTune-main/
+PixelMusic-main/
+
+# Rust build artifacts
+rust/target/

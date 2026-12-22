@@ -13,6 +13,7 @@ import echo.music.iad1tya.db.entities.PlaylistSongMap
 import echo.music.iad1tya.db.entities.SongEntity
 import echo.music.iad1tya.utils.dataStore
 import echo.music.iad1tya.utils.get
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,14 +24,19 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object AiPlaylistModifier {
-  private val client = OkHttpClient()
+  private val client =
+    OkHttpClient.Builder()
+      .connectTimeout(30, TimeUnit.SECONDS)
+      .readTimeout(90, TimeUnit.SECONDS)
+      .writeTimeout(30, TimeUnit.SECONDS)
+      .build()
 
   suspend fun modifyPlaylist(
     context: Context,
     playlistId: String,
     currentSongs: List<PlaylistSong>,
     userPrompt: String,
-    onLog: suspend (String) -> Unit
+    onLog: suspend (String) -> Unit,
   ) =
     withContext(Dispatchers.IO) {
       val database = InternalDatabase.newInstance(context)
@@ -48,7 +54,7 @@ object AiPlaylistModifier {
                   put("id", playlistSong.map.id)
                   put("title", playlistSong.song.song.title)
                   put("artist", playlistSong.song.artists.joinToString { it.name })
-                }
+                },
               )
             }
           }
@@ -88,12 +94,17 @@ object AiPlaylistModifier {
           val baseUrl =
             context.dataStore.get(
               OpenRouterBaseUrlKey,
-              "https://openrouter.ai/api/v1/chat/completions"
+              "https://openrouter.ai/api/v1/chat/completions",
             )
           val model = context.dataStore.get(OpenRouterModelKey, "openrouter/free")
 
           if (apiKey.isEmpty()) {
             onLog("API Key is missing. Please set it in Settings.")
+            return@withContext
+          }
+
+          if (!echo.music.iad1tya.api.OpenRouterService.isUrlSafe(baseUrl)) {
+            onLog("Restricted or unsafe AI endpoint destination.")
             return@withContext
           }
 
@@ -108,15 +119,15 @@ object AiPlaylistModifier {
                       JSONObject().apply {
                         put("role", "system")
                         put("content", systemPrompt)
-                      }
+                      },
                     )
                     put(
                       JSONObject().apply {
                         put("role", "user")
                         put("content", userPrompt)
-                      }
+                      },
                     )
-                  }
+                  },
                 )
               }
               .toString()
@@ -130,16 +141,17 @@ object AiPlaylistModifier {
               .build()
 
           try {
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) {
-              onLog("AI Request failed: ${response.code}")
-              return@withContext
-            }
+            client.newCall(request).execute().use { response ->
+              if (!response.isSuccessful) {
+                onLog("AI Request failed: ${response.code}")
+                return@withContext
+              }
 
-            val responseString = response.body?.string() ?: return@withContext
-            val responseJson = JSONObject(responseString)
-            val choices = responseJson.optJSONArray("choices") ?: return@withContext
-            choices.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: "{}"
+              val responseString = response.body?.string() ?: return@withContext
+              val responseJson = JSONObject(responseString)
+              val choices = responseJson.optJSONArray("choices") ?: return@withContext
+              choices.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: "{}"
+            }
           } catch (e: Exception) {
             onLog("Network error: ${e.message}")
             return@withContext
@@ -206,15 +218,15 @@ object AiPlaylistModifier {
                 id = songItem.id,
                 title = songItem.title,
                 duration = songItem.duration ?: 0,
-                thumbnailUrl = songItem.thumbnail
+                thumbnailUrl = songItem.thumbnail,
               )
             database.upsert(songEntity)
             database.insert(
               PlaylistSongMap(
                 playlistId = playlistId,
                 songId = songItem.id,
-                position = maxPosition + 1 + index
-              )
+                position = maxPosition + 1 + index,
+              ),
             )
           }
         } else {

@@ -1,5 +1,6 @@
 package com.music.innertube.pages
 
+import com.music.echo.metadata.cleaner.ApiText
 import com.music.innertube.models.Album
 import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.Artist
@@ -19,6 +20,12 @@ data class SearchResult(
 
 object SearchPage {
   fun toYTItem(renderer: MusicResponsiveListItemRenderer): YTItem? {
+    PodcastPage.show(renderer)?.let {
+      return it
+    }
+    PodcastPage.episode(renderer)?.let {
+      return it
+    }
     val secondaryLine =
       renderer.flexColumns
         .getOrNull(1)
@@ -28,7 +35,7 @@ object SearchPage {
         ?.splitBySeparator()
         ?: return null.also {
           println(
-            "[UPLOAD_DEBUG] SearchPage.toYTItem FAILED: secondaryLine is null for renderer: $renderer"
+            "[UPLOAD_DEBUG] SearchPage.toYTItem FAILED: secondaryLine is null for renderer: $renderer",
           )
         }
     return when {
@@ -59,7 +66,7 @@ object SearchPage {
                 ?.videoId
               ?: return null.also {
                 println(
-                  "[UPLOAD_DEBUG] SearchPage.toYTItem FAILED: id is null for renderer: $renderer"
+                  "[UPLOAD_DEBUG] SearchPage.toYTItem FAILED: id is null for renderer: $renderer",
                 )
               },
           title =
@@ -69,17 +76,18 @@ object SearchPage {
               ?.text
               ?.runs
               ?.firstOrNull()
-              ?.text ?: return null,
+              ?.text
+              ?.let(ApiText::clean) ?: return null,
           artists =
             secondaryLine.firstOrNull()?.oddElements()?.map {
               Artist(
-                name = it.text,
+                name = ApiText.clean(it.text),
                 id = it.navigationEndpoint?.browseEndpoint?.browseId,
               )
             }
               ?: return null.also {
                 println(
-                  "[UPLOAD_DEBUG] SearchPage.toYTItem FAILED: artists is null for renderer: $renderer"
+                  "[UPLOAD_DEBUG] SearchPage.toYTItem FAILED: artists is null for renderer: $renderer",
                 )
               },
           album =
@@ -89,7 +97,7 @@ object SearchPage {
               ?.takeIf { it.navigationEndpoint?.browseEndpoint != null }
               ?.let {
                 Album(
-                  name = it.text,
+                  name = ApiText.clean(it.text),
                   id = it.navigationEndpoint?.browseEndpoint?.browseId!!,
                 )
               },
@@ -101,7 +109,7 @@ object SearchPage {
               it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
             } != null,
           libraryAddToken = libraryTokens.addToken,
-          libraryRemoveToken = libraryTokens.removeToken
+          libraryRemoveToken = libraryTokens.removeToken,
         )
       }
       renderer.isArtist -> {
@@ -114,7 +122,8 @@ object SearchPage {
               ?.text
               ?.runs
               ?.firstOrNull()
-              ?.text ?: return null,
+              ?.text
+              ?.let(ApiText::clean) ?: return null,
           thumbnail = renderer.thumbnail?.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
           shuffleEndpoint =
             renderer.menu
@@ -150,11 +159,12 @@ object SearchPage {
               ?.text
               ?.runs
               ?.firstOrNull()
-              ?.text ?: return null,
+              ?.text
+              ?.let(ApiText::clean) ?: return null,
           artists =
             secondaryLine.getOrNull(1)?.oddElements()?.map {
               Artist(
-                name = it.text,
+                name = ApiText.clean(it.text),
                 id = it.navigationEndpoint?.browseEndpoint?.browseId,
               )
             } ?: return null,
@@ -178,11 +188,12 @@ object SearchPage {
               ?.text
               ?.runs
               ?.firstOrNull()
-              ?.text ?: return null,
+              ?.text
+              ?.let(ApiText::clean) ?: return null,
           author =
             secondaryLine.firstOrNull()?.firstOrNull()?.let {
               Artist(
-                name = it.text,
+                name = ApiText.clean(it.text),
                 id = it.navigationEndpoint?.browseEndpoint?.browseId,
               )
             } ?: return null,

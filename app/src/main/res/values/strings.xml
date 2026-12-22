@@ -60,6 +60,32 @@
     <string name="filter_playlists">Playlists</string>
     <string name="filter_community_playlists">Community playlists</string>
     <string name="filter_featured_playlists">Featured playlists</string>
+    <string name="filter_podcasts">Podcasts</string>
+    <string name="filter_episodes">Episodes</string>
+    <string name="podcast">Podcast</string>
+    <string name="library_podcast_empty">Saved podcasts will show up here</string>
+    <string name="remove_from_continue_listening">Remove from Continue listening</string>
+    <string name="episode_skip_back" translatable="false">-15s</string>
+    <string name="episode_skip_forward" translatable="false">+30s</string>
+    <string name="hide_played">Hide played</string>
+    <string name="episode_details">Episode details</string>
+    <string name="episode_chapters">Chapters</string>
+    <string name="unfollow">Unfollow</string>
+    <string name="album_label">Album</string>
+    <string name="artist_label">Artist</string>
+    <string name="continue_listening">Continue listening</string>
+    <string name="episode_played">Played</string>
+    <string name="episode_remaining">%s left</string>
+    <string name="follow">Follow</string>
+    <string name="following">Following</string>
+    <string name="sort_newest">Newest</string>
+    <string name="sort_oldest">Oldest</string>
+    <string name="your_podcasts">Your podcasts</string>
+    <string name="new_episodes">New episodes</string>
+    <plurals name="n_episode">
+        <item quantity="one">%d episode</item>
+        <item quantity="other">%d episodes</item>
+    </plurals>
     <string name="filter_bookmarked">Bookmarked</string>
     <string name="no_results_found">No results found</string>
 
@@ -176,6 +202,7 @@
     <string name="lyrics_thumbnail_play_pause_desc">Show a play/pause button overlay on the song thumbnail in full-screen lyrics</string>
 
     <string name="picker_not_available">Document picker is not available on this device. Using app\'s default export directory.</string>
+    <string name="system_picker_unavailable">System picker is not available on this device.</string>
     <string name="edit_song">Edit song</string>
     <string name="song_title">Song title</string>
     <string name="song_artists">Song artists</string>
@@ -287,6 +314,8 @@
     <string name="color_palette">Color Palette</string>
     <string name="use_system_colors">Use system colors</string>
     <string name="enable_dynamic_theme">Enable dynamic theme</string>
+    <string name="album_art_theme_recoloring">Album art theme recoloring</string>
+    <string name="album_art_theme_recoloring_desc">Recolor the app theme from album artwork during active local or Cast playback</string>
     <string name="dark_theme">Dark theme</string>
     <string name="dark_theme_on">On</string>
     <string name="dark_theme_off">Off</string>
@@ -305,8 +334,24 @@
     <string name="apple_music">Apple Music</string>
     <string name="squiggly">Squiggly</string>
     <string name="misc">Misc</string>
+    <string name="haptics">Haptics</string>
+    <string name="haptics_desc">Configure vibration and tactile feedback</string>
+
     <string name="enable_haptics">Enable haptics</string>
     <string name="enable_haptics_desc">Provide haptic feedback while scrolling, clicking, and interacting with the app</string>
+    <string name="haptics_intensity">Haptic intensity</string>
+    <string name="haptics_intensity_desc">Adjust vibration strength for haptic feedback</string>
+    <string name="haptic_intensity_light">Light (Soft)</string>
+    <string name="haptic_intensity_medium">Medium (Standard)</string>
+    <string name="haptic_intensity_strong">Strong (Pronounced)</string>
+    <string name="haptic_click_feedback">Touch &amp; click feedback</string>
+    <string name="haptic_click_feedback_desc">Vibrate on button taps, navigation tabs, and switches</string>
+    <string name="haptic_long_press_feedback">Long press feedback</string>
+    <string name="haptic_long_press_feedback_desc">Vibrate when long pressing items and opening context menus</string>
+    <string name="haptic_scroll_edge_feedback">Scroll boundary feedback</string>
+    <string name="haptic_scroll_edge_feedback_desc">Vibrate softly when reaching the top or bottom edge of a list</string>
+    <string name="haptic_slider_feedback">Seekbar &amp; slider feedback</string>
+    <string name="haptic_slider_feedback_desc">Provide tactile ticks when adjusting progress and volume sliders</string>
 
     <string name="activity_history">Listening Summary</string>
     <string name="total_listening_time">Total Listening Time</string>
@@ -354,6 +399,10 @@
 
     <string name="network_ip_version">Network IP Version</string>
     <string name="audio_quality">Music Quality</string>
+    <string name="audio_quality_wifi">Wi-Fi Audio Quality</string>
+    <string name="audio_quality_wifi_desc">Streaming quality ceiling on Wi-Fi</string>
+    <string name="audio_quality_cellular">Cellular Audio Quality</string>
+    <string name="audio_quality_cellular_desc">Streaming quality ceiling on mobile data or metered networks</string>
     <string name="ip_version_auto">Automatic</string>
     <string name="ip_version_ipv4">Forced IPv4</string>
     <string name="ip_version_ipv6">Forced IPv6</string>
@@ -472,6 +521,20 @@
     <string name="spotify_clear_selection">Clear</string>
     <string name="spotify_account">Spotify account</string>
     <string name="spotify_waiting_for_login">Waiting for Spotify login</string>
+    <string name="filter_spotify">Spotify</string>
+    <string name="in_app_library">In App Library</string>
+    <string name="spotify_empty_title">No imported Spotify content</string>
+    <string name="spotify_empty_desc">No imported Spotify content is currently available.</string>
+    <string name="spotify_sync_success">Synced with Spotify successfully!</string>
+    <string name="spotify_sync_failed">Failed to sync with Spotify.</string>
+    <string name="spotify_live_library">Live Spotify Library</string>
+    <string name="spotify_live_desc">Stream your Liked Songs and playlists directly without duplicating them into your local database.</string>
+    <string name="spotify_connect_account">Connect Spotify Account</string>
+    <string name="spotify_already_connected_refresh">Already connected? Tap to refresh</string>
+    <string name="spotify_view_all_tracks">View All Tracks</string>
+    <string name="spotify_resolving_stream">Resolving stream…</string>
+    <string name="spotify_playlists_title">Spotify Playlists</string>
+    <string name="spotify_no_playlists_found">No Spotify playlists found in your library.</string>
     <string name="service_uptime">Service Uptime</string>
     <string name="service_uptime_desc">Check the status of music providers</string>
     <string name="music_providers">Music Providers</string>
@@ -553,8 +616,10 @@
     <string name="liquid_glass_desc">Manage Liquid Glass (Beta) settings</string>
 
     <string name="nav_bar_style">Navigation Bar Style</string>
-    <string name="floating_nav_bar">Floating navigation bar</string>
+    <string name="floating_nav_bar">Apple style navigation bar</string>
     <string name="floating_nav_bar_desc">iOS style floating tab bar that shrinks while scrolling</string>
+    <string name="collapse_nav_bar_on_scroll">Collapse navigation bar while scrolling</string>
+    <string name="collapse_nav_bar_on_scroll_desc">Shrink the bottom bar to a Home button and dock the mini player beside it while scrolling</string>
     <string name="color_picker_hex">Hex</string>
     <string name="color_white">White</string>
     <string name="color_light_gray">Light Gray</string>
@@ -587,7 +652,11 @@
     <string name="ai_provider_nvidia_help_desc">Configure AI settings for Visit build.nvidia.com for API keys</string>
     <string name="ai_provider_openai_help_desc">Configure AI settings for Visit platform.openai.com/api-keys</string>
     <string name="ai_provider_openrouter_help_desc">Configure AI settings for Visit openrouter.ai for free and paid models</string>
+    <string name="ai_provider_opper_help_desc">Configure AI settings for Visit platform.opper.ai</string>
     <string name="ai_provider_perplexity_help_desc">Configure AI settings for Visit perplexity.ai/settings/api</string>
+    <string name="ai_provider_requesty_help_desc">Configure AI settings for Visit app.requesty.ai/api-keys</string>
+    <string name="ai_provider_api_route_help_desc">Configure AI settings for API Route API key and model settings</string>
+    <string name="ai_provider_aimlapi_help_desc">Configure AI settings for AI/ML API key and model settings</string>
     <string name="ai_provider_xai_help_desc">Configure AI settings for Visit console.x.ai</string>
     <string name="ai_setup_guide_desc">Configure AI settings for API Credentials</string>
     <string name="ai_target_language_desc">Configure AI settings for Target Language</string>
@@ -917,4 +986,52 @@
     <string name="sync_failed">Sync failed</string>
     <string name="syncing_playlist">Syncing playlist</string>
     <string name="timed_lyrics_not_found">Timed lyrics not found</string>
+
+    <string name="app_font">App Font</string>
+    <string name="font_system">System Default</string>
+    <string name="font_google_sans">Google Sans</string>
+    <string name="font_sans_flex">Sans Flex</string>
+    <string name="font_outfit">Outfit</string>
+    <string name="font_plus_jakarta_sans">Plus Jakarta Sans</string>
+    <string name="font_custom">Custom</string>
+    <string name="listening_summary">Listening Summary</string>
+    <string name="listening_summary_desc">View your music listening stats</string>
+    <string name="font_selection">Font Selection</string>
+    <string name="font_system_desc">Use the default system font</string>
+    <string name="font_google_sans_desc">Use Google Sans font</string>
+    <string name="font_sans_flex_desc">Use Sans Flex font</string>
+    <string name="font_outfit_desc">Use Outfit font</string>
+    <string name="font_plus_jakarta_sans_desc">Use Plus Jakarta Sans font</string>
+    <string name="font_custom_desc">Use a custom font</string>
+    <string name="import_custom_font">Import Custom Font</string>
+    <string name="typography_preview">Typography Preview</string>
+    <string name="preview_text_quote">The quick brown fox jumps over the lazy dog</string>
+    <string name="live_preview">Live Preview</string>
+    <string name="preview_song_title">Sweet but Psycho</string>
+    <string name="preview_song_artist">Ava Max</string>
+
+
+    <string name="recommendation_source">Recommendation provider</string>
+    <string name="recommendation_source_youtube">YouTube Music</string>
+    <string name="recommendation_source_spotify">Spotify</string>
+    <string name="spotify_recommendation_login_required">Spotify is not connected. Connect your account in Settings > Integrations to use Spotify recommendations.</string>
+    <string name="varispeed">Enable varispeed</string>
+    <string name="varispeed_description">Link pitch to playback speed, resulting in tape-style speedup and slowdown effects</string>
+
+    <string name="speed">Speed</string>
+
+    <string name="show_seek_buttons">Show 10-second seek buttons</string>
+    <string name="show_seek_buttons_desc">Show backward and forward buttons in the full player</string>
+    <string name="seek_back_ten_seconds">Rewind 10 seconds</string>
+    <string name="seek_forward_ten_seconds">Forward 10 seconds</string>
+    <string name="seek_back_ten_short">−10 s</string>
+    <string name="seek_forward_ten_short">+10 s</string>
+
+    <!-- Theme & UI -->
+    <string name="theme_mode_monochrome">Monochrome</string>
+    <string name="theme_mode_monochrome_desc">Pure neutral grayscale with high contrast</string>
+    <string name="theme_mode_nothing">Nothing</string>
+    <string name="theme_mode_nothing_light">Nothing Light</string>
+    <string name="theme_mode_nothing_desc">Industrial monochrome with dot-matrix typography and red accents</string>
+    <string name="bit_perfect_desc">Bit-Perfect, %1$d-bit, %2$s, UAC%3$d</string>
 </resources>

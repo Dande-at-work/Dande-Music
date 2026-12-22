@@ -17,20 +17,30 @@ plugins {
   alias(libs.plugins.protobufPlugin)
 }
 
-apply(plugin = "com.google.gms.google-services")
-apply(plugin = "com.google.firebase.crashlytics")
+// vivo OriginOS Atomic Island only shows apps whose package name is on a list hardcoded in
+// com.vivo.musicwidgetmix. Build with -PvivoIslandPackage=<listed package> (for example
+// com.spotify.music, tested on OriginOS 7 / India) to install Echo under that package.
+val vivoIslandPackage = project.findProperty("vivoIslandPackage")?.toString()?.takeIf { it.isNotBlank() }
+
+// google-services.json only matches the default package, so skip Firebase for vivo builds.
+val hasGoogleServicesConfig = file("google-services.json").exists() && vivoIslandPackage == null
+
+if (hasGoogleServicesConfig) {
+  apply(plugin = "com.google.gms.google-services")
+  apply(plugin = "com.google.firebase.crashlytics")
+}
 
 android {
   namespace = "echo.music.iad1tya"
-  compileSdk = 36
-  ndkVersion = "27.0.12077973"
+  compileSdk = 37
+  ndkVersion = "28.2.13676358"
 
   defaultConfig {
-    applicationId = "com.music.dande"
+    applicationId = vivoIslandPackage ?: "com.music.dande"
     minSdk = 26
     targetSdk = 36
-    versionCode = 159
-    versionName = "1.3.1"
+    versionCode = 173
+    versionName = "1.4.12"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables.useSupportLibrary = true
@@ -54,12 +64,12 @@ android {
       "String",
       "FLOW_NEURO_BASE_URL",
       project.findProperty("FLOW_NEURO_BASE_URL")?.toString()?.let { "\"$it\"" }
-        ?: "\"https://api.flowneuroengine.com\""
+        ?: "\"https://api.flowneuroengine.com\"",
     )
     buildConfigField(
       "String",
       "FLOW_NEURO_API_KEY",
-      project.findProperty("FLOW_NEURO_API_KEY")?.toString()?.let { "\"$it\"" } ?: "\"\""
+      project.findProperty("FLOW_NEURO_API_KEY")?.toString()?.let { "\"$it\"" } ?: "\"\"",
     )
 
     // add nightly build label support
@@ -150,12 +160,20 @@ android {
       isShrinkResources = true
       isCrunchPngs = false
       isDebuggable = false
-      signingConfig = signingConfigs.getByName("release")
+      signingConfig =
+        if (
+          rootProject.file("keystore.jks").exists() || file("keystore/release.keystore").exists()
+        ) {
+          signingConfigs.getByName("release")
+        } else {
+          signingConfigs.getByName("debug")
+        }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       buildConfigField("String", "ARCHITECTURE", "\"release\"")
     }
     debug {
-      applicationIdSuffix = ".debug"
+      // The island matches the exact package name, so no suffix for vivo builds.
+      applicationIdSuffix = if (vivoIslandPackage == null) ".debug" else null
       isDebuggable = true
       signingConfig = signingConfigs.getByName("debug")
       buildConfigField("String", "ARCHITECTURE", "\"debug\"")
@@ -235,11 +253,16 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 dependencies {
+  implementation("nl.dionsegijn:konfetti-compose:2.2.0")
+
   implementation(project(":core"))
   implementation(project(":playback"))
+  implementation(project(":audio-dsp"))
+  implementation(project(":dsp-core"))
+  implementation(project(":usbaudio"))
 
   // Firebase - Firebase BOM, Analytics, Remote Config, and Crashlytics
-  implementation(platform("com.google.firebase:firebase-bom:33.1.0"))
+  implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
   implementation("com.google.firebase:firebase-analytics")
   implementation("com.google.firebase:firebase-config")
   implementation("com.google.firebase:firebase-crashlytics")
@@ -282,6 +305,7 @@ dependencies {
   implementation(libs.androidx.browser)
 
   implementation(libs.appcompat)
+  implementation(libs.webkit)
 
   implementation(libs.coil)
   implementation(libs.coil.network.okhttp)
@@ -313,8 +337,12 @@ dependencies {
   implementation(libs.hilt)
   implementation(libs.jsoup)
   ksp(libs.hilt.compiler)
+  ksp("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
+  annotationProcessor("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
 
   implementation(project(":innertube"))
+  implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.7.0")
+
   implementation(project(":lyrics"))
   implementation(project(":kugou"))
   implementation(project(":lrclib"))
@@ -348,4 +376,10 @@ dependencies {
   implementation(libs.work.runtime.ktx)
   implementation(libs.androidx.core.splashscreen)
   implementation(libs.ffmpeg.kit.audio)
+  implementation("io.github.dokar3:quickjs-kt-android:1.0.14")
+  implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
+
+  testImplementation(libs.junit)
+  testImplementation(libs.kotlinx.coroutines.test)
+  testImplementation(libs.robolectric)
 }

@@ -25,7 +25,8 @@ object DeepLService {
     apiKey: String,
     formality: String = "default",
     maxRetries: Int = 3,
-    onLog: ((String) -> Unit)? = null
+    onLog: ((String) -> Unit)? = null,
+    httpClient: OkHttpClient = client,
   ): Result<List<String>> =
     withContext(Dispatchers.IO) {
       onLog?.invoke("Starting DeepL translation...")
@@ -82,11 +83,19 @@ object DeepLService {
               .build()
 
           onLog?.invoke("Calling DeepL API (Attempt ${currentAttempt + 1})...")
-          val response = client.newCall(request).execute()
-          val responseBody = response.body?.string() ?: ""
-          if (!response.isSuccessful) {
+          var isSuccessful = false
+          var code = 0
+          var message = ""
+          val responseBody =
+            httpClient.newCall(request).execute().use { response ->
+              isSuccessful = response.isSuccessful
+              code = response.code
+              message = response.message
+              response.body?.string() ?: ""
+            }
+          if (!isSuccessful) {
 
-            if (response.code >= 500) {
+            if (code >= 500) {
               currentAttempt++
               kotlinx.coroutines.delay(1000L * currentAttempt)
               continue
@@ -94,10 +103,9 @@ object DeepLService {
 
             val errorMsg =
               try {
-                JSONObject(responseBody ?: "").optString("message")
-                  ?: "HTTP ${response.code}: ${response.message}"
+                JSONObject(responseBody).optString("message") ?: "HTTP $code: $message"
               } catch (e: Exception) {
-                "HTTP ${response.code}: ${response.message}"
+                "HTTP $code: $message"
               }
             return@withContext Result.failure(Exception("Translation failed: $errorMsg"))
           }
@@ -137,5 +145,18 @@ object DeepLService {
         kotlinx.coroutines.delay(1000L * currentAttempt)
       }
       return@withContext Result.failure(Exception("Max retries exceeded"))
+    }
+
+  suspend fun testConnection(apiKey: String): Result<String> =
+    withContext(Dispatchers.IO) {
+      if (apiKey.isBlank()) {
+        return@withContext Result.failure(Exception("DeepL API key is required"))
+      }
+      val res = translate(text = "Hello", targetLanguage = "EN", apiKey = apiKey)
+      if (res.isSuccess) {
+        Result.success("DeepL connection successful!")
+      } else {
+        Result.failure(res.exceptionOrNull() ?: Exception("DeepL translation failed"))
+      }
     }
 }

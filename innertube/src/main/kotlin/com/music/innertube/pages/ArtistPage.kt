@@ -1,5 +1,6 @@
 package com.music.innertube.pages
 
+import com.music.echo.metadata.cleaner.ApiText
 import com.music.innertube.models.Album
 import com.music.innertube.models.AlbumItem
 import com.music.innertube.models.Artist
@@ -44,18 +45,18 @@ data class ArtistPage(
 
     private fun fromMusicShelfRenderer(renderer: MusicShelfRenderer): ArtistSection? {
       return ArtistSection(
-        title = renderer.title?.runs?.firstOrNull()?.text ?: "",
+        title = renderer.title?.runs?.firstOrNull()?.text?.let(ApiText::clean) ?: "",
         items =
           renderer.contents
             ?.getItems()
             ?.mapNotNull { fromMusicResponsiveListItemRenderer(it) }
             ?.ifEmpty { null } ?: return null,
-        moreEndpoint = renderer.title?.runs?.firstOrNull()?.navigationEndpoint?.browseEndpoint
+        moreEndpoint = renderer.title?.runs?.firstOrNull()?.navigationEndpoint?.browseEndpoint,
       )
     }
 
     private fun fromMusicCarouselShelfRenderer(
-      renderer: MusicCarouselShelfRenderer
+      renderer: MusicCarouselShelfRenderer,
     ): ArtistSection? {
       return ArtistSection(
         title =
@@ -76,12 +77,12 @@ data class ArtistPage(
           renderer.header.musicCarouselShelfBasicHeaderRenderer.moreContentButton
             ?.buttonRenderer
             ?.navigationEndpoint
-            ?.browseEndpoint
+            ?.browseEndpoint,
       )
     }
 
     private fun fromMusicResponsiveListItemRenderer(
-      renderer: MusicResponsiveListItemRenderer
+      renderer: MusicResponsiveListItemRenderer,
     ): SongItem? {
       // Split the secondary line by bullet separator to separate artists from other metadata (like
       // views)
@@ -96,7 +97,10 @@ data class ArtistPage(
       // Extract artists from the first segment after splitting
       val artists =
         secondaryLineRuns?.firstOrNull()?.oddElements()?.map {
-          Artist(name = it.text, id = it.navigationEndpoint?.browseEndpoint?.browseId)
+          Artist(
+            name = ApiText.clean(it.text),
+            id = it.navigationEndpoint?.browseEndpoint?.browseId,
+          )
         }
 
       // Extract album from last flexColumn (like SimpMusic)
@@ -109,7 +113,10 @@ data class ArtistPage(
           ?.firstOrNull()
           ?.let {
             if (it.navigationEndpoint?.browseEndpoint?.browseId != null) {
-              Album(name = it.text, id = it.navigationEndpoint.browseEndpoint.browseId)
+              Album(
+                name = ApiText.clean(it.text),
+                id = it.navigationEndpoint.browseEndpoint.browseId,
+              )
             } else null
           }
 
@@ -145,7 +152,8 @@ data class ArtistPage(
             ?.text
             ?.runs
             ?.firstOrNull()
-            ?.text ?: return null,
+            ?.text
+            ?.let(ApiText::clean) ?: return null,
         artists = artists ?: return null,
         album = album,
         duration = null,
@@ -163,7 +171,7 @@ data class ArtistPage(
             ?.playNavigationEndpoint
             ?.watchEndpoint,
         libraryAddToken = libraryTokens.addToken,
-        libraryRemoveToken = libraryTokens.removeToken
+        libraryRemoveToken = libraryTokens.removeToken,
       )
     }
 
@@ -173,7 +181,7 @@ data class ArtistPage(
           val subtitleRuns = renderer.subtitle?.runs?.oddElements() ?: return null
           SongItem(
             id = renderer.navigationEndpoint.watchEndpoint?.videoId ?: return null,
-            title = renderer.title.runs?.firstOrNull()?.text ?: return null,
+            title = renderer.title.runs?.firstOrNull()?.text?.let(ApiText::clean) ?: return null,
             artists =
               subtitleRuns
                 .filter {
@@ -181,11 +189,15 @@ data class ArtistPage(
                     it.navigationEndpoint?.browseEndpoint != null
                 }
                 .map {
-                  Artist(name = it.text, id = it.navigationEndpoint?.browseEndpoint?.browseId)
+                  Artist(
+                    name = ApiText.clean(it.text),
+                    id = it.navigationEndpoint?.browseEndpoint?.browseId,
+                  )
                 }
                 .ifEmpty {
-                  subtitleRuns.firstOrNull()?.let { listOf(Artist(name = it.text, id = null)) }
-                    ?: emptyList()
+                  subtitleRuns.firstOrNull()?.let {
+                    listOf(Artist(name = ApiText.clean(it.text), id = null))
+                  } ?: emptyList()
                 },
             album = null,
             duration = null,
@@ -195,7 +207,7 @@ data class ArtistPage(
             explicit =
               renderer.subtitleBadges?.find {
                 it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
-              } != null
+              } != null,
           )
         }
         renderer.isAlbum -> {
@@ -209,7 +221,7 @@ data class ArtistPage(
                 ?.playNavigationEndpoint
                 ?.anyWatchEndpoint
                 ?.playlistId ?: return null,
-            title = renderer.title.runs?.firstOrNull()?.text ?: return null,
+            title = renderer.title.runs?.firstOrNull()?.text?.let(ApiText::clean) ?: return null,
             artists = null,
             year = renderer.subtitle?.runs?.lastOrNull()?.text?.toIntOrNull(),
             thumbnail =
@@ -217,7 +229,7 @@ data class ArtistPage(
             explicit =
               renderer.subtitleBadges?.find {
                 it.musicInlineBadgeRenderer?.icon?.iconType == "MUSIC_EXPLICIT_BADGE"
-              } != null
+              } != null,
           )
         }
         renderer.isPlaylist -> {
@@ -226,9 +238,13 @@ data class ArtistPage(
             id =
               renderer.navigationEndpoint.browseEndpoint?.browseId?.removePrefix("VL")
                 ?: return null,
-            title = renderer.title.runs?.firstOrNull()?.text ?: return null,
+            title = renderer.title.runs?.firstOrNull()?.text?.let(ApiText::clean) ?: return null,
             author =
-              Artist(name = renderer.subtitle?.runs?.firstOrNull()?.text ?: return null, id = null),
+              Artist(
+                name =
+                  renderer.subtitle?.runs?.firstOrNull()?.text?.let(ApiText::clean) ?: return null,
+                id = null,
+              ),
             songCountText = null,
             thumbnail =
               renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
@@ -252,13 +268,13 @@ data class ArtistPage(
                 .find { it.menuNavigationItemRenderer?.icon?.iconType == "MIX" }
                 ?.menuNavigationItemRenderer
                 ?.navigationEndpoint
-                ?.watchPlaylistEndpoint ?: return null
+                ?.watchPlaylistEndpoint ?: return null,
           )
         }
         renderer.isArtist -> {
           ArtistItem(
             id = renderer.navigationEndpoint.browseEndpoint?.browseId ?: return null,
-            title = renderer.title.runs?.lastOrNull()?.text ?: return null,
+            title = renderer.title.runs?.lastOrNull()?.text?.let(ApiText::clean) ?: return null,
             thumbnail =
               renderer.thumbnailRenderer.musicThumbnailRenderer?.getThumbnailUrl() ?: return null,
             channelId =

@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -48,6 +50,19 @@
         </intent>
     </queries>
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="http" />
+        </intent>
+    </queries>
+
 
     <application
         android:name=".App"
@@ -83,6 +98,7 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.echomusic"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -111,7 +127,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
 
                 <data android:scheme="https" />
-                <data android:host="echomusic-listen-together.onrender.com" />
+                <data android:host="metroserverx.meowery.eu" />
                 <data android:pathPrefix="/listen" />
             </intent-filter>
 
@@ -349,6 +365,104 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".MainActivitySabrina"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sabrina"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_sabrina_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivitySabrina2"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sabrina2"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_sabrina2_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+
+        <activity-alias
+            android:name=".MainActivityCraft"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_craft"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_craft_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivitySadie"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sadie"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_sadie_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityNeonGlass"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_neon_glass"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_neon_glass_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityMillie"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_millie"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_millie_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityGta6"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_gta6"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_gta6_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.FileProvider"
@@ -358,12 +472,30 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/provider_paths" />
         </provider>
-
+        <!-- Covers for Android Auto / Automotive OS / the cluster, which only load
+             content:// artwork. Serves only URIs signed by AutomotiveArtwork. -->
+        <provider
+            android:name=".utils.AutomotiveArtworkProvider"
+            android:authorities="${applicationId}.artwork"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
         <provider
             android:name="com.dpi.DensityScaler"
             android:authorities="${applicationId}.com.dpi.DensityScaler"
             android:enabled="true"
             android:exported="false" />
+
+        <!-- Disable default WorkManagerInitializer for on-demand initialization in App.kt -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
 
         <activity
             android:name="com.yalantis.ucrop.UCropActivity"
@@ -379,6 +511,7 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
                 <action android:name="androidx.media3.session.MediaLibraryService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
+                <action android:name="com.vivo.musicwidgetmix.support.service" />
             </intent-filter>
         </service>
 
@@ -398,6 +531,11 @@
             android:foregroundServiceType="dataSync" />
 
         <service
+            android:name="androidx.media3.exoplayer.scheduler.PlatformScheduler$PlatformSchedulerService"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
+
+        <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
@@ -408,7 +546,7 @@
             android:exported="false" />
 
         <receiver
-            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:name=".playback.EchoMediaButtonReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
@@ -418,6 +556,7 @@
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/automotive_app_desc" />
+        <!-- Music Widget -->
         <!-- Music Widget -->
         <receiver
             android:name=".widget.MusicWidgetReceiver"
@@ -461,22 +600,6 @@
             android:name="com.google.android.gms.cast.framework.ReconnectionService"
             android:exported="false"
             android:process=":reconnection_service" />
-        <!-- Music Widget -->
-        <receiver
-            android:name=".widget.MusicWidgetReceiver"
-            android:exported="true"
-            android:label="@string/widget_music_player">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="echo.music.iad1tya.widget.PLAY_PAUSE" />
-                <action android:name="echo.music.iad1tya.widget.LIKE" />
-                <action android:name="echo.music.iad1tya.widget.UPDATE_WIDGET" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/music_widget_info" />
-        </receiver>
-
         <!-- Playlist Widget -->
         <receiver
             android:name=".widget.PlaylistWidgetReceiver"
@@ -490,21 +613,141 @@
                 android:resource="@xml/playlist_widget_info" />
         </receiver>
 
-        <!-- Turntable Widget -->
+        <!-- Echo Modern Widget (4x2) -->
         <receiver
-            android:name=".widget.TurntableWidgetReceiver"
+            android:name=".widget.EchoModernWidgetReceiver"
             android:exported="true"
-            android:label="@string/widget_turntable">
+            android:label="@string/widget_modern_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="echo.music.iad1tya.widget.TURNTABLE_PLAY_PAUSE" />
-                <action android:name="echo.music.iad1tya.widget.TURNTABLE_LIKE" />
-                <action android:name="echo.music.iad1tya.widget.UPDATE_TURNTABLE_WIDGET" />
+                <action android:name="echo.music.iad1tya.widget.PLAY_PAUSE" />
+                <action android:name="echo.music.iad1tya.widget.LIKE" />
+                <action android:name="echo.music.iad1tya.widget.NEXT" />
+                <action android:name="echo.music.iad1tya.widget.PREVIOUS" />
+                <action android:name="echo.music.iad1tya.widget.UPDATE_WIDGET" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/turntable_widget_info" />
+                android:resource="@xml/echo_modern_widget_info" />
         </receiver>
+
+        <!-- Echo Compact Glow Widget (2x2) -->
+        <receiver
+            android:name=".widget.EchoSquareWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_square_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="echo.music.iad1tya.widget.PLAY_PAUSE" />
+                <action android:name="echo.music.iad1tya.widget.LIKE" />
+                <action android:name="echo.music.iad1tya.widget.NEXT" />
+                <action android:name="echo.music.iad1tya.widget.PREVIOUS" />
+                <action android:name="echo.music.iad1tya.widget.UPDATE_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/echo_square_widget_info" />
+        </receiver>
+
+        <!-- Echo Showcase Card Widget (4x4) -->
+        <receiver
+            android:name=".widget.EchoShowcaseWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_showcase_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="echo.music.iad1tya.widget.PLAY_PAUSE" />
+                <action android:name="echo.music.iad1tya.widget.LIKE" />
+                <action android:name="echo.music.iad1tya.widget.NEXT" />
+                <action android:name="echo.music.iad1tya.widget.PREVIOUS" />
+                <action android:name="echo.music.iad1tya.widget.UPDATE_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/echo_showcase_widget_info" />
+        </receiver>
+
+        <!-- Echo Slim Pill Strip Widget (4x1) -->
+        <receiver
+            android:name=".widget.EchoSlimWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_slim_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="echo.music.iad1tya.widget.PLAY_PAUSE" />
+                <action android:name="echo.music.iad1tya.widget.LIKE" />
+                <action android:name="echo.music.iad1tya.widget.NEXT" />
+                <action android:name="echo.music.iad1tya.widget.PREVIOUS" />
+                <action android:name="echo.music.iad1tya.widget.UPDATE_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/echo_slim_widget_info" />
+        </receiver>
+
+        <!-- Echo Vinyl Square Turntable Widget (2x2/3x3) -->
+        <receiver
+            android:name=".widget.EchoVinylWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_vinyl_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="echo.music.iad1tya.widget.PLAY_PAUSE" />
+                <action android:name="echo.music.iad1tya.widget.LIKE" />
+                <action android:name="echo.music.iad1tya.widget.NEXT" />
+                <action android:name="echo.music.iad1tya.widget.PREVIOUS" />
+                <action android:name="echo.music.iad1tya.widget.UPDATE_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/echo_vinyl_widget_info" />
+        </receiver>
+
+        <!-- Echo Vintage Cream Turntable Widget (4x2) -->
+        <receiver
+            android:name=".widget.EchoVintageWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_vintage_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="echo.music.iad1tya.widget.PLAY_PAUSE" />
+                <action android:name="echo.music.iad1tya.widget.LIKE" />
+                <action android:name="echo.music.iad1tya.widget.NEXT" />
+                <action android:name="echo.music.iad1tya.widget.PREVIOUS" />
+                <action android:name="echo.music.iad1tya.widget.UPDATE_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/echo_vintage_widget_info" />
+        </receiver>
+
+        <!-- Echo Adaptive Player Widget (2-in-1 Compact / Expanded Queue) -->
+        <receiver
+            android:name=".widget.EchoAdaptiveWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_adaptive_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="echo.music.iad1tya.widget.PLAY_PAUSE" />
+                <action android:name="echo.music.iad1tya.widget.NEXT" />
+                <action android:name="echo.music.iad1tya.widget.PREVIOUS" />
+                <action android:name="echo.music.iad1tya.widget.SHUFFLE" />
+                <action android:name="echo.music.iad1tya.widget.REPEAT" />
+                <action android:name="echo.music.iad1tya.widget.SKIP_TO_QUEUE_ITEM" />
+                <action android:name="com.music.echo.widget.SKIP_TO_QUEUE_ITEM" />
+                <action android:name="echo.music.iad1tya.widget.UPDATE_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/echo_adaptive_widget_info" />
+        </receiver>
+
+        <service
+            android:name=".widget.AdaptiveQueueWidgetService"
+            android:permission="android.permission.BIND_REMOTEVIEWS"
+            android:exported="false" />
+
+
 
         <activity
             android:name="com.music.echo.discord.DiscordOAuthCallbackActivity"

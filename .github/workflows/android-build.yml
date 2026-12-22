@@ -5,10 +5,14 @@ on:
     branches: [ "main" ]
   pull_request:
     branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    name: Build Signed APK
+    name: Build APK
     runs-on: ubuntu-latest
 
     steps:
@@ -23,6 +27,11 @@ jobs:
         java-version: '21'
         distribution: 'temurin'
         cache: gradle
+
+    - name: Setup Android NDK
+      run: |
+        yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+        $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;28.2.13676358" || true
 
     - name: Decode Keystore
       if: ${{ env.KEYSTORE_BASE64 != '' }}
@@ -62,5 +71,5 @@ jobs:
     - name: Upload Universal APK
       uses: actions/upload-artifact@v4
       with:
-        name: Echo-Music-Universal-APK
+        name: Dande-Music-Universal-APK
         path: app/build/outputs/apk/**/*.apk

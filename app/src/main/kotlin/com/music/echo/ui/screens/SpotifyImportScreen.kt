@@ -1,3 +1,13 @@
+/*
+ * EchoMusic (2026)
+ * © Chartreux Westia — github.com/koiverse
+ * GPL-3.0 License | Contributors: see git history
+ * Do not remove or alter this notice. - Per GPL-3.0 Section 4 & Section 5
+ *
+ * WebView authentication handling adapted from Vivi Music (vivimusic Project (C) 2026, GPL-3.0)
+ * https://github.com/vivizzz007/vivi-music
+ */
+
 @file:OptIn(ExperimentalMaterial3Api::class)
 
 package echo.music.iad1tya.ui.screens
@@ -30,7 +40,6 @@ import androidx.navigation.NavController
 import coil3.compose.AsyncImage
 import echo.music.iad1tya.LocalPlayerAwareWindowInsets
 import echo.music.iad1tya.R
-import echo.music.iad1tya.spotify.SpotifyAuth
 import echo.music.iad1tya.spotifyimport.SpotifyImportProgressUi
 import echo.music.iad1tya.spotifyimport.SpotifyImportSourceType
 import echo.music.iad1tya.spotifyimport.SpotifyImportSourceUi
@@ -65,26 +74,26 @@ fun SpotifyImportScreen(
             Icon(painterResource(R.drawable.arrow_back), null)
           }
         },
-        scrollBehavior = scrollBehavior
+        scrollBehavior = scrollBehavior,
       )
-    }
+    },
   ) { innerPadding ->
     LazyColumn(
       modifier =
         Modifier.fillMaxSize()
           .windowInsetsPadding(
             LocalPlayerAwareWindowInsets.current.only(
-              WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-            )
+              WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
+            ),
           ),
       contentPadding =
         PaddingValues(
           top = innerPadding.calculateTopPadding(),
           bottom = innerPadding.calculateBottomPadding() + 32.dp,
           start = 16.dp,
-          end = 16.dp
+          end = 16.dp,
         ),
-      verticalArrangement = Arrangement.spacedBy(16.dp)
+      verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       item {
         Spacer(modifier = Modifier.height(16.dp))
@@ -95,7 +104,7 @@ fun SpotifyImportScreen(
             spotifyImportItems(
               state = state,
               viewModel = spotifyImportViewModel,
-              onConnect = { showSpotifyLogin = true },
+              onConnect = { navController.navigate("settings/spotify_login") },
               onSelectSources = { showSpotifySources = true },
               onAddByLink = { showAddByLink = true },
             ),
@@ -150,7 +159,7 @@ private fun spotifyImportItems(
         Text(
           if (state.accountName.isNotBlank())
             stringResource(R.string.spotify_connected_as, state.accountName)
-          else stringResource(R.string.spotify_account)
+          else stringResource(R.string.spotify_account),
         )
       },
       description =
@@ -166,7 +175,7 @@ private fun spotifyImportItems(
       description = {
         Text(
           if (state.hasSources) stringResource(R.string.spotify_available_count, state.sources.size)
-          else stringResource(R.string.spotify_no_sources)
+          else stringResource(R.string.spotify_no_sources),
         )
       },
       icon = painterResource(R.drawable.playlist_play),
@@ -302,8 +311,8 @@ private fun SpotifyImportProgressDialog(
           progress.completedSources,
           progress.totalSources,
           progress.matchedTracks,
-          progress.totalTracks
-        )
+          progress.totalTracks,
+        ),
       )
       LinearProgressIndicator(
         progress = { progress.percent.toFloat() / 100f },
@@ -437,7 +446,7 @@ private fun SpotifyAddByLinkDialog(
           text = stringResource(R.string.spotify_import_by_link_desc),
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
-          modifier = Modifier.padding(top = 4.dp)
+          modifier = Modifier.padding(top = 4.dp),
         )
       }
     },
@@ -449,7 +458,7 @@ private fun SpotifyAddByLinkDialog(
       if (enabled && finalUrl.isNotBlank()) {
         onAdd(finalUrl)
       }
-    }
+    },
   )
 }
 

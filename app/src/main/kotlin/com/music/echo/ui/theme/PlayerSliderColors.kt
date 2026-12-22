@@ -13,8 +13,22 @@ object PlayerSliderColors {
   fun getSliderColors(
     activeColor: Color,
     playerBackground: PlayerBackgroundStyle,
-    useDarkTheme: Boolean
+    useDarkTheme: Boolean,
   ): SliderColors {
+    if (MaterialTheme.isNothingTheme) {
+      val tokens = MaterialTheme.nothing
+      return SliderDefaults.colors(
+        activeTrackColor = tokens.textPrimary,
+        activeTickColor = tokens.textPrimary,
+        inactiveTickColor = tokens.textMuted,
+        thumbColor = tokens.accentRed,
+        inactiveTrackColor = tokens.textMuted.copy(alpha = 0.45f),
+        disabledActiveTrackColor = tokens.textPrimary,
+        disabledInactiveTrackColor = tokens.textMuted.copy(alpha = 0.35f),
+        disabledThumbColor = tokens.accentRed,
+      )
+    }
+
     val inactiveTrackColor =
       when (playerBackground) {
         PlayerBackgroundStyle.DEFAULT -> {
@@ -28,7 +42,8 @@ object PlayerSliderColors {
         PlayerBackgroundStyle.GRADIENT,
         PlayerBackgroundStyle.GLOW_ANIMATED,
         PlayerBackgroundStyle.APPLE_MUSIC,
-        PlayerBackgroundStyle.LIVE_MESH, PlayerBackgroundStyle.LIQUID_GLASS -> {
+        PlayerBackgroundStyle.LIVE_MESH,
+        PlayerBackgroundStyle.LIQUID_GLASS -> {
           Color.White.copy(alpha = 0.4f)
         }
       }
@@ -40,7 +55,7 @@ object PlayerSliderColors {
       inactiveTrackColor = inactiveTrackColor,
       disabledActiveTrackColor = activeColor,
       disabledInactiveTrackColor = inactiveTrackColor,
-      disabledThumbColor = activeColor
+      disabledThumbColor = activeColor,
     )
   }
 }

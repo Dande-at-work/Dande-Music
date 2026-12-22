@@ -5,7 +5,7 @@ plugins {
 
 android {
   namespace = "com.music.echo.lyrics"
-  compileSdk = 36
+  compileSdk = 37
   defaultConfig { minSdk = 26 }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_21
@@ -29,6 +29,7 @@ dependencies {
   implementation(libs.kuromoji.ipadic)
   implementation(libs.tinypinyin)
   implementation("androidx.core:core-ktx:1.13.1")
+  api("com.mocharealm.accompanist:lyrics-core:0.5.0")
   implementation(libs.hilt)
   ksp(libs.hilt.compiler)
 }
@@ -38,4 +39,6 @@ dependencies {
   implementation(libs.ktor.client.okhttp)
   implementation(libs.ktor.client.content.negotiation)
   implementation(libs.ktor.serialization.json)
+  testImplementation(libs.junit)
+  testImplementation(libs.json)
 }

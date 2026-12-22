@@ -45,13 +45,13 @@ fun WelcomeDialog(onDismissRequest: () -> Unit) {
 
   Dialog(
     onDismissRequest = onDismissRequest,
-    properties = DialogProperties(usePlatformDefaultWidth = false)
+    properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
     Card(
       modifier = Modifier.padding(24.dp).fillMaxWidth(),
       shape = RoundedCornerShape(28.dp),
       colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-      elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
+      elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
     ) {
       Column(
         modifier =
@@ -91,13 +91,13 @@ fun WelcomeDialog(onDismissRequest: () -> Unit) {
           colors =
             ButtonDefaults.buttonColors(
               containerColor = MaterialTheme.colorScheme.surfaceVariant,
-              contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+              contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
         ) {
           Icon(
             painter = painterResource(id = R.drawable.star),
             contentDescription = null,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(20.dp),
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text("Star the Repo", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
@@ -110,8 +110,8 @@ fun WelcomeDialog(onDismissRequest: () -> Unit) {
           colors =
             ButtonDefaults.buttonColors(
               containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary
-            )
+              contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
         ) {
           Text("Continue", fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }

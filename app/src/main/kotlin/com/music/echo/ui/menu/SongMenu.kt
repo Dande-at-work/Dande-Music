@@ -77,6 +77,7 @@ import echo.music.iad1tya.db.entities.PlaylistSong
 import echo.music.iad1tya.db.entities.Song
 import echo.music.iad1tya.db.entities.SpeedDialItem
 import echo.music.iad1tya.extensions.toMediaItem
+import echo.music.iad1tya.generate.trackKeyOf
 import echo.music.iad1tya.models.toMediaMetadata
 import echo.music.iad1tya.playback.ExoDownloadService
 import echo.music.iad1tya.playback.queues.YouTubeQueue
@@ -88,9 +89,12 @@ import echo.music.iad1tya.ui.component.Material3MenuItemData
 import echo.music.iad1tya.ui.component.NewAction
 import echo.music.iad1tya.ui.component.NewActionGrid
 import echo.music.iad1tya.ui.component.SongListItem
+import echo.music.iad1tya.ui.component.SongShareCardDialog
 import echo.music.iad1tya.ui.component.TextFieldDialog
 import echo.music.iad1tya.ui.utils.ShowMediaInfo
+import echo.music.iad1tya.utils.SongCardData
 import echo.music.iad1tya.utils.rememberPreference
+import echo.music.iad1tya.utils.shareLocalAudio
 import echo.music.iad1tya.viewmodels.CachePlaylistViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -130,6 +134,15 @@ fun SongMenu(
   val isExported =
     remember(exportedSongIds, song.id) { exportedSongIds.split(",").contains(song.id) }
 
+  val isExcludedFromRecommendations by
+    produceState(initialValue = false, song.id) {
+      val trackKey = trackKeyOf(song.song.title, song.artists.joinToString(", ") { it.name })
+      value =
+        withContext(Dispatchers.IO) {
+          database.recommendationExclusionDao.isExcluded(trackKey)
+        }
+    }
+
   var showReExportDialog by
     androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
   if (showReExportDialog) {
@@ -145,7 +158,7 @@ fun SongMenu(
               android.widget.Toast.makeText(
                   context,
                   context.getString(R.string.export_directory_not_set),
-                  android.widget.Toast.LENGTH_SHORT
+                  android.widget.Toast.LENGTH_SHORT,
                 )
                 .show()
               onDismiss()
@@ -158,10 +171,10 @@ fun SongMenu(
                 songArtist = song.artists.joinToString(", ") { it.name },
                 songAlbum = song.song.albumName ?: "",
                 artworkUrl = song.thumbnailUrl ?: "",
-                targetDirectoryUri = exportDirectoryUri
+                targetDirectoryUri = exportDirectoryUri,
               )
             }
-          }
+          },
         ) {
           androidx.compose.material3.Text("Yes")
         }
@@ -170,7 +183,7 @@ fun SongMenu(
         androidx.compose.material3.OutlinedButton(onClick = { showReExportDialog = false }) {
           androidx.compose.material3.Text("No")
         }
-      }
+      },
     )
   }
   val exportProgress =
@@ -199,8 +212,9 @@ fun SongMenu(
     produceState(initialValue = emptyList<ArtistEntity>(), song) {
       withContext(Dispatchers.IO) {
         val artistMaps = database.songArtistMap(song.id).sortedBy { it.position }
-        val sorted =
-          artistMaps.mapNotNull { map -> song.artists.firstOrNull { it.id == map.artistId } }
+        val sorted = artistMaps.mapNotNull { map ->
+          song.artists.firstOrNull { it.id == map.artistId }
+        }
         value = sorted
       }
     }
@@ -221,39 +235,19 @@ fun SongMenu(
     }
 
   if (showEditDialog) {
-    TextFieldDialog(
-      icon = { Icon(painter = painterResource(R.drawable.edit), contentDescription = null) },
-      title = { Text(text = stringResource(R.string.edit_song)) },
-      textFields =
-        listOf(
-          stringResource(R.string.song_title) to titleField,
-          stringResource(R.string.artist_name) to artistField
-        ),
-      onTextFieldsChange = { index, newValue ->
-        if (index == 0) titleField = newValue else artistField = newValue
+    com.music.echo.songedit.SongEditorDialog(
+      song = song,
+      database = database,
+      onDismiss = { showEditDialog = false },
+      onSaved = {
+        showEditDialog = false
+        onDismiss()
       },
-      onDoneMultiple = { values ->
-        val newTitle = values[0]
-        val newArtist = values[1]
-
-        coroutineScope.launch {
-          database.query {
-            update(song.song.copy(title = newTitle))
-            val artist = song.artists.firstOrNull()
-            if (artist != null) {
-              update(artist.copy(name = newArtist))
-            }
-          }
-
-          showEditDialog = false
-          onDismiss()
-        }
-      },
-      onDismiss = { showEditDialog = false }
     )
   }
 
   var showChoosePlaylistDialog by rememberSaveable { mutableStateOf(false) }
+  var showShareCardDialog by remember { mutableStateOf(false) }
 
   var showErrorPlaylistAddDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -267,6 +261,22 @@ fun SongMenu(
     },
     onDismiss = { showChoosePlaylistDialog = false },
   )
+
+  if (showShareCardDialog) {
+    SongShareCardDialog(
+      song =
+        SongCardData(
+          id = song.id,
+          title = song.song.title,
+          artist = song.artists.joinToString { it.name },
+          thumbnailUrl = song.song.thumbnailUrl,
+        ),
+      onDismiss = {
+        showShareCardDialog = false
+        onDismiss()
+      },
+    )
+  }
 
   if (showErrorPlaylistAddDialog) {
     ListDialog(
@@ -345,6 +355,7 @@ fun SongMenu(
     badges = {},
     shape = MaterialTheme.shapes.large,
     color = androidx.compose.ui.graphics.Color.Transparent,
+    isSwipeable = false,
     trailingContent = {
       IconButton(
         onClick = {
@@ -379,21 +390,21 @@ fun SongMenu(
       NewActionGrid(
         actions =
           listOfNotNull(
-            if (!isGuest) {
+            if (!isGuest && !song.song.isLocal) {
               NewAction(
                 icon = {
                   Icon(
                     painter = painterResource(R.drawable.radio),
                     contentDescription = null,
                     modifier = Modifier.size(28.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 },
                 text = stringResource(R.string.start_radio),
                 onClick = {
                   onDismiss()
                   playerConnection.playQueue(YouTubeQueue.radio(song.toMediaMetadata()))
-                }
+                },
               )
             } else null,
             NewAction(
@@ -402,36 +413,56 @@ fun SongMenu(
                   painter = painterResource(R.drawable.playlist_add),
                   contentDescription = null,
                   modifier = Modifier.size(28.dp),
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               },
               text = stringResource(R.string.add_to_an_playlist),
-              onClick = { showChoosePlaylistDialog = true }
+              onClick = { showChoosePlaylistDialog = true },
             ),
             NewAction(
               icon = {
                 Icon(
                   painter = painterResource(R.drawable.share),
                   contentDescription = null,
-                  modifier = Modifier.size(22.dp),
-                  tint = MaterialTheme.colorScheme.onSurfaceVariant
+                  modifier = Modifier.size(28.dp),
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
               },
               text = stringResource(R.string.share),
               onClick = {
                 onDismiss()
-                val intent =
-                  Intent().apply {
-                    action = Intent.ACTION_SEND
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, "https://share.echomusic.fun/watch?v=${song.id}")
-                  }
-                context.startActivity(Intent.createChooser(intent, null))
-              }
-            )
+                if (song.song.isLocal) {
+                  shareLocalAudio(context, song.id, song.format?.mimeType)
+                } else {
+                  val intent =
+                    Intent().apply {
+                      action = Intent.ACTION_SEND
+                      type = "text/plain"
+                      putExtra(Intent.EXTRA_TEXT, "https://share.echomusic.fun/watch?v=${song.id}")
+                    }
+                  context.startActivity(Intent.createChooser(intent, null))
+                }
+              },
+            ),
+            if (!song.song.isLocal) {
+              NewAction(
+                icon = {
+                  Icon(
+                    painter = painterResource(R.drawable.image),
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                },
+                text = stringResource(R.string.share_card_title),
+                onClick = { showShareCardDialog = true },
+              )
+            } else {
+              null
+            },
           ),
         columns = 3,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp)
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 16.dp),
       )
     }
     item {
@@ -457,11 +488,11 @@ fun SongMenu(
                       artist = orderedArtists.joinToString(", ") { it.name },
                       album = song.song.albumName,
                       duration = durationMs,
-                      thumbnail = song.thumbnailUrl
+                      thumbnail = song.thumbnailUrl,
                     )
                   listenTogetherManager.suggestTrack(trackInfo)
                   onDismiss()
-                }
+                },
               )
             } else null,
             Material3MenuItemData(
@@ -473,7 +504,7 @@ fun SongMenu(
                   contentDescription = null,
                 )
               },
-              onClick = { showEditDialog = true }
+              onClick = { showEditDialog = true },
             ),
             if (!isGuest) {
               Material3MenuItemData(
@@ -488,7 +519,7 @@ fun SongMenu(
                 onClick = {
                   onDismiss()
                   playerConnection.playNext(song.toMediaItem())
-                }
+                },
               )
             } else null,
             if (!isGuest) {
@@ -504,10 +535,10 @@ fun SongMenu(
                 onClick = {
                   onDismiss()
                   playerConnection.addToQueue(song.toMediaItem())
-                }
+                },
               )
-            } else null
-          )
+            } else null,
+          ),
       )
     }
 
@@ -540,14 +571,14 @@ fun SongMenu(
                           subtitle = song.artists.joinToString(", ") { it.name },
                           thumbnailUrl = song.thumbnailUrl,
                           type = "SONG",
-                          explicit = song.song.explicit
-                        )
+                          explicit = song.song.explicit,
+                        ),
                       )
                     }
                   }
                   onDismiss()
-                }
-              )
+                },
+              ),
             )
 
             add(
@@ -557,8 +588,8 @@ fun SongMenu(
                     text =
                       stringResource(
                         if (song.song.inLibrary == null) R.string.add_to_library
-                        else R.string.remove_from_library
-                      )
+                        else R.string.remove_from_library,
+                      ),
                   )
                 },
                 description = { Text(text = stringResource(R.string.add_to_library_desc)) },
@@ -567,7 +598,7 @@ fun SongMenu(
                     painter =
                       painterResource(
                         if (song.song.inLibrary == null) R.drawable.library_add
-                        else R.drawable.library_add_check
+                        else R.drawable.library_add_check,
                       ),
                     contentDescription = null,
                   )
@@ -581,8 +612,8 @@ fun SongMenu(
                   token?.let { coroutineScope.launch { YouTube.feedback(listOf(it)) } }
 
                   database.query { update(song.song.toggleLibrary()) }
-                }
-              )
+                },
+              ),
             )
 
             add(
@@ -592,8 +623,8 @@ fun SongMenu(
                     text =
                       stringResource(
                         if (song.song.hideFromQuickPicks) R.string.unhide_from_home
-                        else R.string.hide_from_home
-                      )
+                        else R.string.hide_from_home,
+                      ),
                   )
                 },
                 description = { Text(text = stringResource(R.string.hide_from_home_desc)) },
@@ -602,7 +633,7 @@ fun SongMenu(
                     painter =
                       painterResource(
                         if (song.song.hideFromQuickPicks) R.drawable.visibility
-                        else R.drawable.visibility_off
+                        else R.drawable.visibility_off,
                       ),
                     contentDescription = null,
                   )
@@ -610,9 +641,64 @@ fun SongMenu(
                 onClick = {
                   database.query { update(song.song.toggleHideFromQuickPicks()) }
                   onDismiss()
-                }
-              )
+                },
+              ),
             )
+
+            val trackKey = trackKeyOf(song.song.title, song.artists.joinToString(", ") { it.name })
+            add(
+              Material3MenuItemData(
+                title = {
+                  Text(
+                    text =
+                      if (isExcludedFromRecommendations) "Allow in recommendations"
+                      else "Never recommend again",
+                  )
+                },
+                description = {
+                  Text(
+                    text =
+                      if (isExcludedFromRecommendations)
+                        "Remove exclusion from taste recommendations"
+                      else "Exclude track from local taste recommendations",
+                  )
+                },
+                icon = {
+                  Icon(
+                    painter =
+                      painterResource(
+                        if (isExcludedFromRecommendations) R.drawable.remove else R.drawable.close,
+                      ),
+                    contentDescription = null,
+                  )
+                },
+                onClick = {
+                  coroutineScope.launch(Dispatchers.IO) {
+                    if (isExcludedFromRecommendations) {
+                      database.recommendationExclusionDao.delete(trackKey)
+                    } else {
+                      database.recommendationExclusionDao.upsert(
+                        echo.music.iad1tya.db.entities.RecommendationExclusionEntity(
+                          trackKey = trackKey,
+                          excludedAtMillis = System.currentTimeMillis(),
+                          trackName = song.song.title,
+                          artistName = song.artists.joinToString(", ") { it.name },
+                        ),
+                      )
+                    }
+                  }
+                  android.widget.Toast.makeText(
+                      context,
+                      if (isExcludedFromRecommendations) "Track re-allowed in recommendations"
+                      else "Track excluded from recommendations",
+                      android.widget.Toast.LENGTH_SHORT,
+                    )
+                    .show()
+                  onDismiss()
+                },
+              ),
+            )
+
             if (event != null) {
               add(
                 Material3MenuItemData(
@@ -626,8 +712,8 @@ fun SongMenu(
                   onClick = {
                     onDismiss()
                     database.query { delete(event) }
-                  }
-                )
+                  },
+                ),
               )
             }
             if (playlistSong != null) {
@@ -648,7 +734,7 @@ fun SongMenu(
                             YouTube.removeFromPlaylist(
                               playlistId,
                               playlistSong.map.songId,
-                              playlistSong.map.setVideoId!!
+                              playlistSong.map.setVideoId!!,
                             )
                           }
                         }
@@ -657,8 +743,8 @@ fun SongMenu(
                       delete(playlistSong.map.copy(position = Int.MAX_VALUE))
                     }
                     onDismiss()
-                  }
-                )
+                  },
+                ),
               )
             }
             if (isFromCache) {
@@ -674,85 +760,87 @@ fun SongMenu(
                   onClick = {
                     onDismiss()
                     cacheViewModel.removeSongFromCache(song.id)
-                  }
-                )
+                  },
+                ),
               )
             }
-          }
+          },
       )
     }
 
-    item { Spacer(modifier = Modifier.height(12.dp)) }
+    if (!song.song.isLocal) {
+      item { Spacer(modifier = Modifier.height(12.dp)) }
 
-    item {
-      Material3MenuGroup(
-        items =
-          listOf(
-            when (download?.state) {
-              Download.STATE_COMPLETED -> {
-                Material3MenuItemData(
-                  title = { Text(text = stringResource(R.string.remove_download)) },
-                  icon = {
-                    Icon(painter = painterResource(R.drawable.offline), contentDescription = null)
-                  },
-                  onClick = {
-                    DownloadService.sendRemoveDownload(
-                      context,
-                      ExoDownloadService::class.java,
-                      song.id,
-                      false,
-                    )
-                  }
-                )
-              }
-              Download.STATE_QUEUED,
-              Download.STATE_DOWNLOADING -> {
-                Material3MenuItemData(
-                  title = { Text(text = stringResource(R.string.downloading)) },
-                  icon = {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                  },
-                  onClick = {
-                    DownloadService.sendRemoveDownload(
-                      context,
-                      ExoDownloadService::class.java,
-                      song.id,
-                      false,
-                    )
-                  }
-                )
-              }
-              else -> {
-                Material3MenuItemData(
-                  title = { Text(text = stringResource(R.string.action_download)) },
-                  description = { Text(text = stringResource(R.string.download_desc)) },
-                  icon = {
-                    Icon(
-                      painter = painterResource(R.drawable.download),
-                      contentDescription = null,
-                    )
-                  },
-                  onClick = {
-                    val downloadRequest =
-                      DownloadRequest.Builder(song.id, song.id.toUri())
-                        .setCustomCacheKey(song.id)
-                        .setData(song.song.title.toByteArray())
-                        .build()
-                    DownloadService.sendAddDownload(
-                      context,
-                      ExoDownloadService::class.java,
-                      downloadRequest,
-                      false,
-                    )
-                  }
-                )
-              }
-            }
-          )
-      )
+      item {
+        Material3MenuGroup(
+          items =
+            listOf(
+              when (download?.state) {
+                Download.STATE_COMPLETED -> {
+                  Material3MenuItemData(
+                    title = { Text(text = stringResource(R.string.remove_download)) },
+                    icon = {
+                      Icon(painter = painterResource(R.drawable.offline), contentDescription = null)
+                    },
+                    onClick = {
+                      DownloadService.sendRemoveDownload(
+                        context,
+                        ExoDownloadService::class.java,
+                        song.id,
+                        false,
+                      )
+                    },
+                  )
+                }
+                Download.STATE_QUEUED,
+                Download.STATE_DOWNLOADING -> {
+                  Material3MenuItemData(
+                    title = { Text(text = stringResource(R.string.downloading)) },
+                    icon = {
+                      CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                    },
+                    onClick = {
+                      DownloadService.sendRemoveDownload(
+                        context,
+                        ExoDownloadService::class.java,
+                        song.id,
+                        false,
+                      )
+                    },
+                  )
+                }
+                else -> {
+                  Material3MenuItemData(
+                    title = { Text(text = stringResource(R.string.action_download)) },
+                    description = { Text(text = stringResource(R.string.download_desc)) },
+                    icon = {
+                      Icon(
+                        painter = painterResource(R.drawable.download),
+                        contentDescription = null,
+                      )
+                    },
+                    onClick = {
+                      val downloadRequest =
+                        DownloadRequest.Builder(song.id, song.id.toUri())
+                          .setCustomCacheKey(song.id)
+                          .setData(song.song.title.toByteArray())
+                          .build()
+                      DownloadService.sendAddDownload(
+                        context,
+                        ExoDownloadService::class.java,
+                        downloadRequest,
+                        false,
+                      )
+                    },
+                  )
+                }
+              },
+            ),
+        )
+      }
     }
 
-    if (enableExportAsMp3) {
+    if (enableExportAsMp3 && !song.song.isLocal) {
       item { Spacer(modifier = Modifier.height(12.dp)) }
       item {
         Material3MenuGroup(
@@ -769,10 +857,10 @@ fun SongMenu(
                       CircularProgressIndicator(
                         modifier = Modifier.size(24.dp),
                         strokeWidth = 2.dp,
-                        progress = { if (exportProgress != null) exportProgress / 100f else 0f }
+                        progress = { if (exportProgress != null) exportProgress / 100f else 0f },
                       )
                     },
-                    onClick = {}
+                    onClick = {},
                   )
                 isExported ->
                   Material3MenuItemData(
@@ -780,10 +868,10 @@ fun SongMenu(
                     icon = {
                       Icon(
                         painter = painterResource(R.drawable.folder_managed),
-                        contentDescription = null
+                        contentDescription = null,
                       )
                     },
-                    onClick = { showReExportDialog = true }
+                    onClick = { showReExportDialog = true },
                   )
                 else ->
                   Material3MenuItemData(
@@ -800,7 +888,7 @@ fun SongMenu(
                         android.widget.Toast.makeText(
                             context,
                             context.getString(R.string.export_directory_not_set),
-                            android.widget.Toast.LENGTH_SHORT
+                            android.widget.Toast.LENGTH_SHORT,
                           )
                           .show()
                         onDismiss()
@@ -813,13 +901,13 @@ fun SongMenu(
                           songArtist = song.artists.joinToString(", ") { it.name },
                           songAlbum = song.song.albumName ?: "",
                           artworkUrl = song.thumbnailUrl ?: "",
-                          targetDirectoryUri = exportDirectoryUri
+                          targetDirectoryUri = exportDirectoryUri,
                         )
                       }
-                    }
+                    },
                   )
-              }
-            )
+              },
+            ),
         )
       }
     }
@@ -836,7 +924,7 @@ fun SongMenu(
                 Icon(
                   painter = painterResource(R.drawable.notification),
                   contentDescription = null,
-                  modifier = Modifier.size(24.dp)
+                  modifier = Modifier.size(24.dp),
                 )
               },
               onClick = {
@@ -845,15 +933,15 @@ fun SongMenu(
                     song.id,
                     song.song.title,
                     song.artists.joinToString { it.name },
-                    song.song.duration
+                    song.song.duration,
                   )
                 } else {
                   ringtoneViewModel.requestSettingsPermission(context)
                 }
                 onDismiss()
-              }
-            )
-          )
+              },
+            ),
+          ),
       )
     }
 
@@ -880,8 +968,8 @@ fun SongMenu(
                   } else {
                     showSelectArtistDialog = true
                   }
-                }
-              )
+                },
+              ),
             )
             if (song.song.albumId != null) {
               add(
@@ -897,50 +985,52 @@ fun SongMenu(
                   onClick = {
                     onDismiss()
                     navController.navigate("album/${song.song.albumId}")
-                  }
-                )
+                  },
+                ),
               )
             }
-            add(
-              Material3MenuItemData(
-                title = { Text(text = stringResource(R.string.refetch)) },
-                description = { Text(text = stringResource(R.string.refetch_desc)) },
-                icon = {
-                  Icon(
-                    painter = painterResource(R.drawable.sync),
-                    contentDescription = null,
-                    modifier = Modifier.graphicsLayer(rotationZ = rotationAnimation),
-                  )
-                },
-                onClick = {
-                  refetchIconDegree -= 360
-                  cacheViewModel.removeSongFromCache(song.id)
-                  androidx.media3.exoplayer.offline.DownloadService.sendRemoveDownload(
-                    context,
-                    echo.music.iad1tya.playback.ExoDownloadService::class.java,
-                    song.id,
-                    false
-                  )
-                  val intent =
-                    android.content
-                      .Intent(context, echo.music.iad1tya.playback.MusicService::class.java)
-                      .apply {
-                        action = "echo.music.iad1tya.ACTION_CLEAR_SONG_CACHE"
-                        putExtra("songId", song.id)
-                      }
-                  context.startService(intent)
-                  scope.launch(Dispatchers.IO) {
-                    database.query { deleteFormat(song.id) }
-                    YouTube.queue(listOf(song.id)).onSuccess {
-                      val newSong = it.firstOrNull()
-                      if (newSong != null) {
-                        database.transaction { update(song, newSong.toMediaMetadata()) }
+            if (!song.song.isLocal) {
+              add(
+                Material3MenuItemData(
+                  title = { Text(text = stringResource(R.string.refetch)) },
+                  description = { Text(text = stringResource(R.string.refetch_desc)) },
+                  icon = {
+                    Icon(
+                      painter = painterResource(R.drawable.sync),
+                      contentDescription = null,
+                      modifier = Modifier.graphicsLayer(rotationZ = rotationAnimation),
+                    )
+                  },
+                  onClick = {
+                    refetchIconDegree -= 360
+                    cacheViewModel.removeSongFromCache(song.id)
+                    androidx.media3.exoplayer.offline.DownloadService.sendRemoveDownload(
+                      context,
+                      echo.music.iad1tya.playback.ExoDownloadService::class.java,
+                      song.id,
+                      false,
+                    )
+                    val intent =
+                      android.content
+                        .Intent(context, echo.music.iad1tya.playback.MusicService::class.java)
+                        .apply {
+                          action = "echo.music.iad1tya.ACTION_CLEAR_SONG_CACHE"
+                          putExtra("songId", song.id)
+                        }
+                    context.startService(intent)
+                    scope.launch(Dispatchers.IO) {
+                      database.query { deleteFormat(song.id) }
+                      YouTube.queue(listOf(song.id)).onSuccess {
+                        val newSong = it.firstOrNull()
+                        if (newSong != null) {
+                          database.transaction { update(song, newSong.toMediaMetadata()) }
+                        }
                       }
                     }
-                  }
-                }
+                  },
+                ),
               )
-            )
+            }
             add(
               Material3MenuItemData(
                 title = { Text(text = stringResource(R.string.details)) },
@@ -954,10 +1044,10 @@ fun SongMenu(
                 onClick = {
                   onDismiss()
                   bottomSheetPageState.show { ShowMediaInfo(song.id) }
-                }
-              )
+                },
+              ),
             )
-          }
+          },
       )
     }
   }

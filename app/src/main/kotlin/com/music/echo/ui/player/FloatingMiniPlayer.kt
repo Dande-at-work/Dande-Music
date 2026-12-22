@@ -5,25 +5,30 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -36,14 +41,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import echo.music.iad1tya.LocalListenTogetherManager
@@ -52,10 +61,16 @@ import echo.music.iad1tya.R
 import echo.music.iad1tya.constants.SwipeSensitivityKey
 import echo.music.iad1tya.constants.SwipeThumbnailKey
 import echo.music.iad1tya.extensions.togglePlayPause
+import echo.music.iad1tya.ui.component.NothingCircularProgressArtwork
+import echo.music.iad1tya.ui.theme.NothingTextStyles
+import echo.music.iad1tya.ui.theme.isNothingTheme
+import echo.music.iad1tya.ui.theme.nothing
 import echo.music.iad1tya.utils.rememberPreference
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -72,10 +87,18 @@ fun FloatingMiniPlayer(
   contentColor: Color,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  progress: Float? = null,
 ) {
   val playerConnection = LocalPlayerConnection.current ?: return
-  val mediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
-  val isPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
+  val localMediaMetadata by playerConnection.mediaMetadata.collectAsStateWithLifecycle()
+  val isLanRemote by playerConnection.lanSync.isRemoteControlling.collectAsStateWithLifecycle()
+  val lanRemoteMediaMetadata by
+    playerConnection.lanSync.remoteMediaMetadata.collectAsStateWithLifecycle()
+  val lanRemotePlaying by playerConnection.lanSync.remotePlaying.collectAsStateWithLifecycle()
+  val mediaMetadata =
+    if (isLanRemote) (lanRemoteMediaMetadata ?: localMediaMetadata) else localMediaMetadata
+  val localIsPlaying by playerConnection.isPlaying.collectAsStateWithLifecycle()
+  val isPlaying = if (isLanRemote) lanRemotePlaying else localIsPlaying
 
   val swipeSensitivity by rememberPreference(SwipeSensitivityKey, 0.73f)
   val swipeThumbnailPref by rememberPreference(SwipeThumbnailKey, true)
@@ -100,6 +123,31 @@ fun FloatingMiniPlayer(
   val artSize = if (isInline) 32.dp else 44.dp
   val artCornerRadius = if (isInline) 8.dp else 10.dp
   val controlSize = if (isInline) 32.dp else 40.dp
+
+  val currentItem = playerConnection.player.currentMediaItem
+  val resolvedTitle =
+    mediaMetadata?.title?.takeIf { it.isNotBlank() }
+      ?: currentItem?.mediaMetadata?.title?.toString()?.takeIf { it.isNotBlank() }
+      ?: currentItem?.mediaMetadata?.displayTitle?.toString()?.takeIf { it.isNotBlank() }
+      ?: ""
+
+  val resolvedArtist =
+    mediaMetadata?.artists?.joinToString { it.name }?.takeIf { it.isNotBlank() }
+      ?: currentItem?.mediaMetadata?.artist?.toString()?.takeIf { it.isNotBlank() }
+      ?: currentItem?.mediaMetadata?.albumArtist?.toString()?.takeIf { it.isNotBlank() }
+      ?: ""
+
+  val resolvedArtwork =
+    mediaMetadata?.thumbnailUrl?.takeIf { it.isNotBlank() }
+      ?: currentItem?.mediaMetadata?.artworkUri?.toString()
+      ?: currentItem?.mediaMetadata?.extras?.getString("artwork_uri")
+
+  val effectiveContentColor =
+    if (contentColor.isSpecified && contentColor != Color.Transparent) {
+      contentColor
+    } else {
+      if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color.Black else Color.White
+    }
 
   // iOS 26 style press response: the whole glass pill grows slightly while touched.
   val pressInteractionSource = remember { MutableInteractionSource() }
@@ -169,10 +217,10 @@ fun FloatingMiniPlayer(
                       (abs(currentOffset) > autoSwipeThreshold)
 
                   if (shouldChangeSong) {
-                    if (currentOffset > 0 && canSkipPrevious) {
-                      playerConnection.player.seekToPreviousMediaItem()
-                    } else if (currentOffset <= 0 && canSkipNext) {
-                      playerConnection.player.seekToNext()
+                    if (currentOffset > 0 && (canSkipPrevious || isLanRemote)) {
+                      playerConnection.seekToPrevious()
+                    } else if (currentOffset <= 0 && (canSkipNext || isLanRemote)) {
+                      playerConnection.seekToNext()
                     }
                   }
                   coroutineScope.launch { offsetXAnimatable.animateTo(0f, animationSpec) }
@@ -181,7 +229,7 @@ fun FloatingMiniPlayer(
             }
           } else {
             Modifier
-          }
+          },
         ),
   ) {
     Row(
@@ -195,68 +243,164 @@ fun FloatingMiniPlayer(
             onClick = onClick,
           )
           .padding(
-            horizontal = if (isInline) 8.dp else 12.dp,
-            vertical = if (isInline) 4.dp else 8.dp,
+            horizontal = if (isInline) 8.dp else if (MaterialTheme.isNothingTheme) 8.dp else 12.dp,
+            vertical = if (isInline) 4.dp else if (MaterialTheme.isNothingTheme) 6.dp else 8.dp,
           ),
     ) {
-      AsyncImage(
-        model = mediaMetadata?.thumbnailUrl,
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.size(artSize).clip(RoundedCornerShape(artCornerRadius)),
-      )
+      val isNothing = MaterialTheme.isNothingTheme
+      val tokens = MaterialTheme.nothing
+      if (isNothing && !isInline) {
+        var polledProgress by remember(mediaMetadata?.id) { mutableFloatStateOf(0f) }
+        LaunchedEffect(progress, isPlaying, mediaMetadata?.id) {
+          if (progress != null) return@LaunchedEffect
+          while (isActive) {
+            val dur = playerConnection.player.duration
+            val pos = playerConnection.player.currentPosition
+            polledProgress = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+            delay(if (isPlaying) 300L else 1000L)
+          }
+        }
+        val ringProgress = (progress ?: polledProgress).coerceIn(0f, 1f)
+        NothingCircularProgressArtwork(
+          progress = ringProgress,
+          thumbnailUrl = resolvedArtwork,
+          outerSize = 48.dp,
+          artworkSize = 36.dp,
+        )
+      } else {
+        AsyncImage(
+          model = resolvedArtwork,
+          placeholder = painterResource(R.drawable.music_note),
+          error = painterResource(R.drawable.music_note),
+          fallback = painterResource(R.drawable.music_note),
+          contentDescription = null,
+          contentScale = ContentScale.Crop,
+          modifier =
+            Modifier.size(artSize)
+              .clip(if (isNothing) CircleShape else RoundedCornerShape(artCornerRadius))
+              .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+        )
+      }
 
-      Spacer(Modifier.width(if (isInline) 8.dp else 12.dp))
+      Spacer(Modifier.width(if (isInline) 8.dp else if (isNothing) 14.dp else 12.dp))
 
       if (isInline) {
         Text(
-          text = mediaMetadata?.title.orEmpty(),
-          style = MaterialTheme.typography.bodySmall,
-          color = contentColor,
+          text = resolvedTitle,
+          style =
+            if (isNothing) NothingTextStyles.trackTitle.copy(fontSize = 13.sp)
+            else MaterialTheme.typography.bodySmall,
+          color = effectiveContentColor,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           modifier = Modifier.weight(1f),
         )
       } else {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.Center,
+        ) {
           Text(
-            text = mediaMetadata?.title.orEmpty(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = contentColor,
+            text = resolvedTitle,
+            style =
+              if (isNothing) {
+                NothingTextStyles.trackTitle.copy(
+                  fontSize = 15.5.sp,
+                  lineHeight = 19.sp,
+                  fontWeight = FontWeight.Medium,
+                )
+              } else {
+                MaterialTheme.typography.bodyMedium
+              },
+            color = effectiveContentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
-          Text(
-            text = mediaMetadata?.artists?.joinToString { it.name }.orEmpty(),
-            style = MaterialTheme.typography.bodySmall,
-            color = contentColor.copy(alpha = 0.7f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          if (resolvedArtist.isNotBlank()) {
+            if (isNothing) {
+              Spacer(Modifier.height(3.dp))
+            }
+            Text(
+              text = resolvedArtist,
+              style =
+                if (isNothing) NothingTextStyles.meta.copy(fontSize = 12.5.sp, lineHeight = 16.sp)
+                else MaterialTheme.typography.bodySmall,
+              color =
+                if (isNothing) tokens.textSecondary else effectiveContentColor.copy(alpha = 0.7f),
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
       }
 
-      IconButton(
-        onClick = { playerConnection.player.togglePlayPause() },
-        modifier = Modifier.size(controlSize),
-      ) {
-        Icon(
-          painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
-          contentDescription = null,
-          tint = contentColor,
-        )
-      }
-
-      if (!isInline) {
+      if (isNothing) {
+        if (!isInline) {
+          IconButton(
+            onClick = { playerConnection.seekToPrevious() },
+            modifier = Modifier.size(32.dp),
+          ) {
+            Icon(
+              painter = painterResource(R.drawable.skip_previous),
+              contentDescription = null,
+              tint = effectiveContentColor,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          Spacer(Modifier.width(6.dp))
+        }
+        Box(
+          contentAlignment = Alignment.Center,
+          modifier =
+            Modifier.size(if (isInline) controlSize else 44.dp)
+              .clip(CircleShape)
+              .background(tokens.textPrimary)
+              .clickable { playerConnection.togglePlayPause() },
+        ) {
+          Icon(
+            painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
+            contentDescription = null,
+            tint = tokens.canvas,
+            modifier = Modifier.size(if (isInline) 18.dp else 22.dp),
+          )
+        }
+        if (!isInline) {
+          Spacer(Modifier.width(6.dp))
+          IconButton(
+            onClick = { playerConnection.seekToNext() },
+            modifier = Modifier.size(32.dp),
+          ) {
+            Icon(
+              painter = painterResource(R.drawable.skip_next),
+              contentDescription = null,
+              tint = effectiveContentColor,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+      } else {
         IconButton(
-          onClick = { playerConnection.player.seekToNext() },
+          onClick = { playerConnection.togglePlayPause() },
           modifier = Modifier.size(controlSize),
         ) {
           Icon(
-            painter = painterResource(R.drawable.skip_next),
+            painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
             contentDescription = null,
-            tint = contentColor,
+            tint = effectiveContentColor,
           )
+        }
+
+        if (!isInline) {
+          IconButton(
+            onClick = { playerConnection.seekToNext() },
+            modifier = Modifier.size(controlSize),
+          ) {
+            Icon(
+              painter = painterResource(R.drawable.skip_next),
+              contentDescription = null,
+              tint = effectiveContentColor,
+            )
+          }
         }
       }
     }

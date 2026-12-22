@@ -13,7 +13,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,16 +36,19 @@ import echo.music.iad1tya.constants.AudioNormalizationKey
 import echo.music.iad1tya.constants.AudioOffload
 import echo.music.iad1tya.constants.AudioQuality
 import echo.music.iad1tya.constants.AudioQualityKey
+import echo.music.iad1tya.constants.AutoDownloadLimitKey
 import echo.music.iad1tya.constants.AutoDownloadOnLikeKey
+import echo.music.iad1tya.constants.AutoDownloadOnListenKey
 import echo.music.iad1tya.constants.AutoLoadMoreKey
 import echo.music.iad1tya.constants.AutoSkipNextOnErrorKey
-import echo.music.iad1tya.constants.AutomixCrossfadeKey
-import echo.music.iad1tya.constants.AutomixDebugOverlayKey
-import echo.music.iad1tya.constants.CrossfadeDurationKey
+import echo.music.iad1tya.constants.AutoplayOnAutomotiveConnectKey
 import echo.music.iad1tya.constants.CrossfadeEnabledKey
-import echo.music.iad1tya.constants.CrossfadeGaplessKey
+import echo.music.iad1tya.constants.CrossmixStyleKey
+import echo.music.iad1tya.playback.smart.CrossmixStyle
 import echo.music.iad1tya.constants.DisableLoadMoreWhenRepeatAllKey
 import echo.music.iad1tya.constants.DownloadOnWifiOnlyKey
+import echo.music.iad1tya.constants.DownloadWithMetadataKey
+import echo.music.iad1tya.constants.EnableBitPerfectUsbDacKey
 import echo.music.iad1tya.constants.EnableExportAsMp3Key
 import echo.music.iad1tya.constants.EnableGoogleCastKey
 import echo.music.iad1tya.constants.HistoryDuration
@@ -60,13 +62,18 @@ import echo.music.iad1tya.constants.PreloadNextSongLimitKey
 import echo.music.iad1tya.constants.PreventDuplicateTracksInQueueKey
 import echo.music.iad1tya.constants.RememberShuffleAndRepeatKey
 import echo.music.iad1tya.constants.ResumeOnBluetoothConnectKey
+import echo.music.iad1tya.constants.ScreenOffVolumeKeyControlsKey
 import echo.music.iad1tya.constants.SeekExtraSeconds
+import echo.music.iad1tya.constants.ShowBestPartKey
 import echo.music.iad1tya.constants.ShufflePlaylistFirstKey
 import echo.music.iad1tya.constants.SimilarContent
 import echo.music.iad1tya.constants.SkipSilenceInstantKey
 import echo.music.iad1tya.constants.SkipSilenceKey
 import echo.music.iad1tya.constants.StopMusicOnTaskClearKey
+import echo.music.iad1tya.constants.UsbDacVolumeModeKey
+import echo.music.iad1tya.constants.VarispeedKey
 import echo.music.iad1tya.ui.component.DefaultDialog
+import echo.music.iad1tya.ui.component.EchoSwitch
 import echo.music.iad1tya.ui.component.EnumDialog
 import echo.music.iad1tya.ui.component.IconButton
 import echo.music.iad1tya.ui.component.Material3SettingsGroup
@@ -81,34 +88,41 @@ import kotlin.math.roundToInt
 fun PlayerSettings(
   navController: NavController,
   scrollBehavior: TopAppBarScrollBehavior,
-  highlightKey: String? = null
+  highlightKey: String? = null,
 ) {
   val scrollState = androidx.compose.foundation.rememberScrollState()
 
   val (audioQuality, onAudioQualityChange) =
     rememberEnumPreference(AudioQualityKey, defaultValue = AudioQuality.OPUS)
+  val (audioQualityWifi, onAudioQualityWifiChange) =
+    rememberEnumPreference(
+      echo.music.iad1tya.constants.AudioQualityWifiKey,
+      defaultValue = AudioQuality.LOSSLESS,
+    )
+  val (audioQualityCellular, onAudioQualityCellularChange) =
+    rememberEnumPreference(
+      echo.music.iad1tya.constants.AudioQualityCellularKey,
+      defaultValue = AudioQuality.MEDIUM,
+    )
 
-  val (crossfadeEnabled, onCrossfadeEnabledChange) =
+  val (crossfadeEnabled, _) =
     rememberPreference(CrossfadeEnabledKey, defaultValue = false)
-  val (crossfadeDuration, onCrossfadeDurationChange) =
-    rememberPreference(CrossfadeDurationKey, defaultValue = 5f)
-  val (automixCrossfade, onAutomixCrossfadeChange) =
-    rememberPreference(AutomixCrossfadeKey, defaultValue = false)
-  val (automixDebugOverlay, onAutomixDebugOverlayChange) =
-    rememberPreference(AutomixDebugOverlayKey, defaultValue = false)
-  val (crossfadeGapless, onCrossfadeGaplessChange) =
-    rememberPreference(CrossfadeGaplessKey, defaultValue = true)
+  val (crossmixStyleName, _) =
+    rememberPreference(CrossmixStyleKey, defaultValue = CrossmixStyle.AUTO.name)
+  val crossmixStyle =
+    runCatching { CrossmixStyle.valueOf(crossmixStyleName) }.getOrDefault(CrossmixStyle.AUTO)
   val (persistentQueue, onPersistentQueueChange) =
     rememberPreference(PersistentQueueKey, defaultValue = true)
   val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
   val (skipSilenceInstant, onSkipSilenceInstantChange) =
     rememberPreference(SkipSilenceInstantKey, defaultValue = false)
+  val (varispeed, onVarispeedChange) = rememberPreference(VarispeedKey, defaultValue = false)
   val (audioNormalization, onAudioNormalizationChange) =
     rememberPreference(AudioNormalizationKey, defaultValue = true)
   val (audioLoudnessPreset, onAudioLoudnessPresetChange) =
     rememberEnumPreference(
       echo.music.iad1tya.constants.AudioLoudnessPresetKey,
-      defaultValue = echo.music.iad1tya.constants.AudioLoudnessPreset.NORMAL
+      defaultValue = echo.music.iad1tya.constants.AudioLoudnessPreset.NORMAL,
     )
   var showLoudnessPresetDialog by remember { mutableStateOf(false) }
 
@@ -117,6 +131,12 @@ fun PlayerSettings(
 
   val (audioOffload, onAudioOffloadChange) =
     rememberPreference(key = AudioOffload, defaultValue = false)
+
+  val (enableBitPerfectUsbDac, onEnableBitPerfectUsbDacChange) =
+    rememberPreference(key = EnableBitPerfectUsbDacKey, defaultValue = false)
+
+  val (usbDacVolumeMode, onUsbDacVolumeModeChange) =
+    rememberPreference(key = UsbDacVolumeModeKey, defaultValue = "PURE_BIT_PERFECT")
 
   val (preloadNextSongEnabled, onPreloadNextSongEnabledChange) =
     rememberPreference(key = PreloadNextSongEnabledKey, defaultValue = true)
@@ -133,10 +153,16 @@ fun PlayerSettings(
   val (enableExportAsMp3, onEnableExportAsMp3Change) =
     rememberPreference(key = EnableExportAsMp3Key, defaultValue = false)
 
+  val (showBestPart, onShowBestPartChange) =
+    rememberPreference(key = ShowBestPartKey, defaultValue = true)
+
   val context = androidx.compose.ui.platform.LocalContext.current
 
   val (enableGoogleCast, onEnableGoogleCastChange) =
     rememberPreference(key = EnableGoogleCastKey, defaultValue = true)
+
+  val (showSeekButtons, onShowSeekButtonsChange) =
+    rememberPreference(echo.music.iad1tya.constants.ShowSeekButtonsKey, defaultValue = false)
 
   val (seekExtraSeconds, onSeekExtraSeconds) =
     rememberPreference(SeekExtraSeconds, defaultValue = false)
@@ -147,8 +173,14 @@ fun PlayerSettings(
     rememberPreference(DisableLoadMoreWhenRepeatAllKey, defaultValue = false)
   val (autoDownloadOnLike, onAutoDownloadOnLikeChange) =
     rememberPreference(AutoDownloadOnLikeKey, defaultValue = false)
+  val (autoDownloadOnListen, onAutoDownloadOnListenChange) =
+    rememberPreference(AutoDownloadOnListenKey, defaultValue = false)
+  val (autoDownloadLimit, onAutoDownloadLimitChange) =
+    rememberPreference(AutoDownloadLimitKey, defaultValue = 25)
   val (downloadOnWifiOnly, onDownloadOnWifiOnlyChange) =
     rememberPreference(DownloadOnWifiOnlyKey, defaultValue = false)
+  val (downloadWithMetadata, onDownloadWithMetadataChange) =
+    rememberPreference(DownloadWithMetadataKey, defaultValue = true)
   val (similarContentEnabled, similarContentEnabledChange) =
     rememberPreference(key = SimilarContent, defaultValue = true)
   val (autoSkipNextOnError, onAutoSkipNextOnErrorChange) =
@@ -163,46 +195,97 @@ fun PlayerSettings(
     rememberPreference(PreventDuplicateTracksInQueueKey, defaultValue = false)
   val (stopMusicOnTaskClear, onStopMusicOnTaskClearChange) =
     rememberPreference(StopMusicOnTaskClearKey, defaultValue = true)
+  val (lanSyncEnabled, onLanSyncEnabledChange) =
+    rememberPreference(echo.music.iad1tya.constants.LanSyncEnabledKey, defaultValue = true)
   val (pauseOnMute, onPauseOnMuteChange) = rememberPreference(PauseOnMute, defaultValue = false)
+  val (screenOffVolumeKeyControls, onScreenOffVolumeKeyControlsChange) =
+    rememberPreference(ScreenOffVolumeKeyControlsKey, defaultValue = true)
   val (resumeOnBluetoothConnect, onResumeOnBluetoothConnectChange) =
     rememberPreference(ResumeOnBluetoothConnectKey, defaultValue = false)
+  val (autoplayOnAutomotiveConnect, onAutoplayOnAutomotiveConnectChange) =
+    rememberPreference(AutoplayOnAutomotiveConnectKey, defaultValue = false)
   val (keepScreenOn, onKeepScreenOnChange) = rememberPreference(KeepScreenOn, defaultValue = false)
   val (historyDuration, onHistoryDurationChange) =
     rememberPreference(HistoryDuration, defaultValue = 1f)
 
-  var showAudioQualityDialog by remember { mutableStateOf(false) }
+  var showAudioQualityWifiDialog by remember { mutableStateOf(false) }
+  var showAudioQualityCellularDialog by remember { mutableStateOf(false) }
   var showDownloadQualityDialog by remember { mutableStateOf(false) }
+  var showAutoDownloadLimitDialog by remember { mutableStateOf(false) }
   var showPlaybackEngineDialog by remember { mutableStateOf(false) }
 
   val (playbackEngine, onPlaybackEngineChange) =
     rememberEnumPreference(
       echo.music.iad1tya.constants.PlaybackEngineKey,
-      defaultValue = echo.music.iad1tya.constants.PlaybackEngine.AUTO
+      defaultValue = echo.music.iad1tya.constants.PlaybackEngine.AUTO,
     )
 
   val (downloadQuality, onDownloadQualityChange) =
     rememberEnumPreference(
       echo.music.iad1tya.constants.DownloadQualityKey,
-      defaultValue = echo.music.iad1tya.constants.DownloadQuality.YOUTUBE
+      defaultValue = echo.music.iad1tya.constants.DownloadQuality.YOUTUBE,
     )
 
-  if (showAudioQualityDialog) {
+  if (showAutoDownloadLimitDialog) {
     EnumDialog(
-      onDismiss = { showAudioQualityDialog = false },
+      onDismiss = { showAutoDownloadLimitDialog = false },
       onSelect = {
-        onAudioQualityChange(it)
-        showAudioQualityDialog = false
+        onAutoDownloadLimitChange(it)
+        showAutoDownloadLimitDialog = false
       },
-      title = stringResource(R.string.audio_quality),
-      current = audioQuality,
-      values = listOf(AudioQuality.OPUS),
+      title = stringResource(R.string.auto_download_limit),
+      current = autoDownloadLimit,
+      values = listOf(10, 25, 50, 100, 0),
       valueText = {
-        when (it) {
-          AudioQuality.OPUS -> "Opus"
-          else -> ""
-        }
+        if (it == 0) stringResource(R.string.auto_download_limit_unlimited)
+        else pluralStringResource(R.plurals.auto_download_limit_songs, it, it)
       },
-      valueDescription = { "" }
+      valueDescription = {
+        if (it == 0) stringResource(R.string.auto_download_limit_unlimited_desc)
+        else stringResource(R.string.auto_download_limit_finite_desc, it)
+      },
+    )
+  }
+
+  if (showAudioQualityWifiDialog) {
+    EnumDialog(
+      onDismiss = { showAudioQualityWifiDialog = false },
+      onSelect = {
+        onAudioQualityWifiChange(it)
+        showAudioQualityWifiDialog = false
+      },
+      title = stringResource(R.string.audio_quality_wifi),
+      current = audioQualityWifi,
+      values =
+        listOf(
+          AudioQuality.LOSSLESS,
+          AudioQuality.HIGH,
+          AudioQuality.MEDIUM,
+          AudioQuality.LOW,
+        ),
+      valueText = { it.label },
+      valueDescription = { "${it.detail} (${it.hourly})" },
+    )
+  }
+
+  if (showAudioQualityCellularDialog) {
+    EnumDialog(
+      onDismiss = { showAudioQualityCellularDialog = false },
+      onSelect = {
+        onAudioQualityCellularChange(it)
+        showAudioQualityCellularDialog = false
+      },
+      title = stringResource(R.string.audio_quality_cellular),
+      current = audioQualityCellular,
+      values =
+        listOf(
+          AudioQuality.MEDIUM,
+          AudioQuality.LOW,
+          AudioQuality.HIGH,
+          AudioQuality.LOSSLESS,
+        ),
+      valueText = { it.label },
+      valueDescription = { "${it.detail} (${it.hourly})" },
     )
   }
 
@@ -221,7 +304,7 @@ fun PlayerSettings(
           echo.music.iad1tya.constants.DownloadQuality.YOUTUBE -> "YouTube Music (AAC/Default)"
           else -> ""
         }
-      }
+      },
     )
   }
 
@@ -239,7 +322,7 @@ fun PlayerSettings(
           echo.music.iad1tya.constants.AudioLoudnessPreset.QUIET,
           echo.music.iad1tya.constants.AudioLoudnessPreset.NORMAL,
           echo.music.iad1tya.constants.AudioLoudnessPreset.LOUD,
-          echo.music.iad1tya.constants.AudioLoudnessPreset.AGGRESSIVE
+          echo.music.iad1tya.constants.AudioLoudnessPreset.AGGRESSIVE,
         ),
       valueText = {
         when (it) {
@@ -252,7 +335,7 @@ fun PlayerSettings(
           echo.music.iad1tya.constants.AudioLoudnessPreset.AGGRESSIVE ->
             stringResource(R.string.loudness_preset_aggressive)
         }
-      }
+      },
     )
   }
 
@@ -270,11 +353,11 @@ fun PlayerSettings(
         listOf(
           echo.music.iad1tya.constants.PlaybackEngine.POTOKEN,
           echo.music.iad1tya.constants.PlaybackEngine.BRAVEPIPE,
-          echo.music.iad1tya.constants.PlaybackEngine.AUTO
+          echo.music.iad1tya.constants.PlaybackEngine.AUTO,
         ),
       valueText = {
         when (it) {
-          echo.music.iad1tya.constants.PlaybackEngine.POTOKEN -> "PoToken (Recommended)"
+          echo.music.iad1tya.constants.PlaybackEngine.POTOKEN -> "eXtended InnerTube"
           echo.music.iad1tya.constants.PlaybackEngine.BRAVEPIPE -> "BravePipe (NewPipe)"
           echo.music.iad1tya.constants.PlaybackEngine.AUTO -> "Auto (Try Both)"
         }
@@ -288,43 +371,21 @@ fun PlayerSettings(
           echo.music.iad1tya.constants.PlaybackEngine.AUTO ->
             "Tries PoToken first, falls back to BravePipe if it fails."
         }
-      }
+      },
     )
   }
 
   Column(
     Modifier.windowInsetsPadding(
-        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal)
+        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal),
       )
       .verticalScroll(scrollState)
-      .padding(horizontal = 16.dp)
+      .padding(horizontal = 16.dp),
   ) {
-    var showCrossfadeBetaDialog by remember { mutableStateOf(false) }
-
-    if (showCrossfadeBetaDialog) {
-      DefaultDialog(
-        onDismiss = { showCrossfadeBetaDialog = false },
-        title = { Text(stringResource(R.string.crossfade_beta_title)) },
-        buttons = {
-          TextButton(onClick = { showCrossfadeBetaDialog = false }) {
-            Text(stringResource(R.string.cancel))
-          }
-          TextButton(
-            onClick = {
-              showCrossfadeBetaDialog = false
-              onCrossfadeEnabledChange(true)
-            }
-          ) {
-            Text(stringResource(R.string.enable))
-          }
-        }
-      ) {
-        Text(stringResource(R.string.crossfade_beta_message))
-      }
-    }
-
     Spacer(
-      Modifier.windowInsetsPadding(LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top))
+      Modifier.windowInsetsPadding(
+        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top),
+      ),
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -341,29 +402,29 @@ fun PlayerSettings(
               title = { Text("Data Saver Mode (Beta)") },
               description = {
                 Text(
-                  "Disable lyrics, videos, preloading, background syncs, and force Opus audio to save data."
+                  "Disable lyrics, videos, preloading, background syncs, and force Opus audio to save data.",
                 )
               },
               trailingContent = {
-                Switch(
+                EchoSwitch(
                   checked = dataSaverEnabled,
                   onCheckedChange = onDataSaverEnabledChange,
                   thumbContent = {
                     Icon(
                       painter =
                         painterResource(
-                          id = if (dataSaverEnabled) R.drawable.check else R.drawable.close
+                          id = if (dataSaverEnabled) R.drawable.check else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
+                  },
                 )
               },
-              onClick = { onDataSaverEnabledChange(!dataSaverEnabled) }
-            )
+              onClick = { onDataSaverEnabledChange(!dataSaverEnabled) },
+            ),
           )
-        }
+        },
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -375,19 +436,41 @@ fun PlayerSettings(
         buildList {
           add(
             Material3SettingsItem(
-              isHighlighted = (highlightKey == stringResource(R.string.audio_quality)),
-              icon = painterResource(R.drawable.graphic_eq),
-              title = { Text(stringResource(R.string.audio_quality)) },
+              isHighlighted = (highlightKey == stringResource(R.string.show_seek_buttons)),
+              icon = painterResource(R.drawable.fast_forward),
+              title = { Text(stringResource(R.string.show_seek_buttons)) },
+              description = { Text(stringResource(R.string.show_seek_buttons_desc)) },
+              trailingContent = {
+                EchoSwitch(checked = showSeekButtons, onCheckedChange = onShowSeekButtonsChange)
+              },
+              onClick = { onShowSeekButtonsChange(!showSeekButtons) },
+            ),
+          )
+
+          add(
+            Material3SettingsItem(
+              isHighlighted = (highlightKey == stringResource(R.string.audio_quality_wifi)),
+              icon = painterResource(R.drawable.wifi_proxy),
+              title = { Text(stringResource(R.string.audio_quality_wifi)) },
+              description = {
+                Text("${audioQualityWifi.label} · ${audioQualityWifi.detail}")
+              },
+              onClick = { showAudioQualityWifiDialog = true },
+            ),
+          )
+
+          add(
+            Material3SettingsItem(
+              isHighlighted = (highlightKey == stringResource(R.string.audio_quality_cellular)),
+              icon = painterResource(R.drawable.network_node),
+              title = { Text(stringResource(R.string.audio_quality_cellular)) },
               description = {
                 Text(
-                  when (audioQuality) {
-                    AudioQuality.OPUS -> "Opus"
-                    else -> "Opus"
-                  }
+                  "${audioQualityCellular.label} · ${audioQualityCellular.detail} (${audioQualityCellular.hourly})",
                 )
               },
-              onClick = null
-            )
+              onClick = { showAudioQualityCellularDialog = true },
+            ),
           )
 
           add(
@@ -401,11 +484,42 @@ fun PlayerSettings(
                     echo.music.iad1tya.constants.DownloadQuality.YOUTUBE ->
                       "YouTube Music (AAC/Default)"
                     else -> "YouTube Music (AAC/Default)"
-                  }
+                  },
                 )
               },
-              onClick = { showDownloadQualityDialog = true }
-            )
+              onClick = { showDownloadQualityDialog = true },
+            ),
+          )
+
+          add(
+            Material3SettingsItem(
+              isHighlighted = (highlightKey == "Download with metadata"),
+              icon = painterResource(R.drawable.download),
+              title = { Text("Download with metadata") },
+              description = { Text("Downloads lyrics when downloading a song") },
+              trailingContent = {
+                EchoSwitch(
+                  checked = downloadWithMetadata,
+                  onCheckedChange = onDownloadWithMetadataChange,
+                  thumbContent = {
+                    if (downloadWithMetadata) {
+                      Icon(
+                        painter = painterResource(id = R.drawable.check),
+                        contentDescription = null,
+                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                      )
+                    } else {
+                      Icon(
+                        painter = painterResource(id = R.drawable.close),
+                        contentDescription = null,
+                        modifier = Modifier.size(SwitchDefaults.IconSize),
+                      )
+                    }
+                  },
+                )
+              },
+              onClick = { onDownloadWithMetadataChange(!downloadWithMetadata) },
+            ),
           )
 
           add(
@@ -415,23 +529,23 @@ fun PlayerSettings(
               title = { Text(stringResource(R.string.download_on_wifi_only)) },
               description = { Text(stringResource(R.string.download_on_wifi_only_desc)) },
               trailingContent = {
-                Switch(
+                EchoSwitch(
                   checked = downloadOnWifiOnly,
                   onCheckedChange = onDownloadOnWifiOnlyChange,
                   thumbContent = {
                     Icon(
                       painter =
                         painterResource(
-                          id = if (downloadOnWifiOnly) R.drawable.check else R.drawable.close
+                          id = if (downloadOnWifiOnly) R.drawable.check else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
+                  },
                 )
               },
-              onClick = { onDownloadOnWifiOnlyChange(!downloadOnWifiOnly) }
-            )
+              onClick = { onDownloadOnWifiOnlyChange(!downloadOnWifiOnly) },
+            ),
           )
 
           add(
@@ -442,175 +556,64 @@ fun PlayerSettings(
               description = {
                 Text(
                   when (playbackEngine) {
-                    echo.music.iad1tya.constants.PlaybackEngine.POTOKEN -> "PoToken (Recommended)"
+                    echo.music.iad1tya.constants.PlaybackEngine.POTOKEN -> "eXtended InnerTube"
                     echo.music.iad1tya.constants.PlaybackEngine.BRAVEPIPE -> "BravePipe (NewPipe)"
                     echo.music.iad1tya.constants.PlaybackEngine.AUTO -> "Auto (Try Both)"
-                  }
+                  },
                 )
               },
-              onClick = { showPlaybackEngineDialog = true }
-            )
+              onClick = { showPlaybackEngineDialog = true },
+            ),
+          )
+
+          // Crossfade, the Mix and Smart Crossmix: one screen for how songs turn into each other.
+          add(
+            Material3SettingsItem(
+              isHighlighted =
+                highlightKey == stringResource(R.string.transitions) ||
+                  highlightKey == stringResource(R.string.crossfade) ||
+                  highlightKey == stringResource(R.string.automix),
+              icon = painterResource(R.drawable.ic_mix_beta),
+              title = { Text(stringResource(R.string.transitions)) },
+              description = {
+                Text(
+                  stringResource(
+                    if (crossfadeEnabled) R.string.transitions_summary_crossfade_on
+                    else R.string.transitions_summary_crossfade_off,
+                    if (crossmixStyle == CrossmixStyle.AUTO) stringResource(R.string.transitions_mode_auto)
+                    else crossmixStyle.title,
+                  )
+                )
+              },
+              onClick = { navController.navigate("settings/player/transitions") },
+            ),
           )
 
           add(
             Material3SettingsItem(
-              isHighlighted = (highlightKey == stringResource(R.string.crossfade)),
-              icon = painterResource(R.drawable.linear_scale),
-              title = { Text(stringResource(R.string.crossfade)) },
-              description = { Text(stringResource(R.string.crossfade_desc)) },
-              showBadge = true,
+              isHighlighted = (highlightKey == "Bit-Perfect USB-DAC"),
+              icon = painterResource(R.drawable.volume_up),
+              title = { Text("Bit-Perfect USB-DAC Output") },
+              description = { Text("Direct UAC1/UAC2 driver bypassing Android OS mixer") },
               trailingContent = {
-                Switch(
-                  checked = crossfadeEnabled,
-                  onCheckedChange = {
-                    if (!crossfadeEnabled) {
-                      showCrossfadeBetaDialog = true
-                    } else {
-                      onCrossfadeEnabledChange(false)
-                      onAutomixCrossfadeChange(false)
-                    }
-                  },
+                EchoSwitch(
+                  checked = enableBitPerfectUsbDac,
+                  onCheckedChange = onEnableBitPerfectUsbDacChange,
                   thumbContent = {
                     Icon(
                       painter =
                         painterResource(
-                          id = if (crossfadeEnabled) R.drawable.check else R.drawable.close
+                          id = if (enableBitPerfectUsbDac) R.drawable.check else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
-                )
-              },
-              onClick = {
-                if (!crossfadeEnabled) {
-                  showCrossfadeBetaDialog = true
-                } else {
-                  onCrossfadeEnabledChange(false)
-                  onAutomixCrossfadeChange(false)
-                }
-              }
-            )
-          )
-          if (crossfadeEnabled) {
-            add(
-              Material3SettingsItem(
-                isHighlighted = (highlightKey == stringResource(R.string.crossfade_duration)),
-                icon = painterResource(R.drawable.timer),
-                title = { Text(stringResource(R.string.crossfade_duration)) },
-                description = {
-                  Column {
-                    Text(
-                      pluralStringResource(
-                        R.plurals.seconds,
-                        crossfadeDuration.toInt(),
-                        crossfadeDuration.toInt()
-                      )
-                    )
-                    Slider(
-                      value = crossfadeDuration,
-                      onValueChange = onCrossfadeDurationChange,
-                      valueRange = 1f..15f,
-                      steps = 14
-                    )
-                  }
-                }
-              )
-            )
-            add(
-              Material3SettingsItem(
-                isHighlighted = (highlightKey == stringResource(R.string.crossfade_gapless)),
-                icon = painterResource(R.drawable.album),
-                title = { Text(stringResource(R.string.crossfade_gapless)) },
-                description = { Text(stringResource(R.string.crossfade_gapless_desc)) },
-                trailingContent = {
-                  Switch(
-                    checked = crossfadeGapless,
-                    onCheckedChange = onCrossfadeGaplessChange,
-                    thumbContent = {
-                      Icon(
-                        painter =
-                          painterResource(
-                            id = if (crossfadeGapless) R.drawable.check else R.drawable.close
-                          ),
-                        contentDescription = null,
-                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                      )
-                    }
-                  )
-                },
-                onClick = { onCrossfadeGaplessChange(!crossfadeGapless) }
-              )
-            )
-          }
-
-          add(
-            Material3SettingsItem(
-              isHighlighted = highlightKey == stringResource(R.string.automix),
-              icon = painterResource(R.drawable.graphic_eq),
-              title = { Text(stringResource(R.string.automix)) },
-              description = { Text(stringResource(R.string.automix_desc)) },
-              trailingContent = {
-                Switch(
-                  checked = automixCrossfade,
-                  onCheckedChange = {
-                    onAutomixCrossfadeChange(it)
-                    if (it) {
-                      onCrossfadeEnabledChange(true)
-                    } else {
-                      onCrossfadeEnabledChange(false)
-                    }
                   },
-                  thumbContent = {
-                    Icon(
-                      painter =
-                        painterResource(
-                          id = if (automixCrossfade) R.drawable.check else R.drawable.close
-                        ),
-                      contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
-                    )
-                  }
                 )
               },
-              onClick = {
-                val newValue = !automixCrossfade
-                onAutomixCrossfadeChange(newValue)
-                if (newValue) {
-                  onCrossfadeEnabledChange(true)
-                } else {
-                  onCrossfadeEnabledChange(false)
-                }
-              }
-            )
+              onClick = { onEnableBitPerfectUsbDacChange(!enableBitPerfectUsbDac) },
+            ),
           )
-          if (automixCrossfade) {
-            add(
-              Material3SettingsItem(
-                isHighlighted = highlightKey == stringResource(R.string.automix_debug),
-                icon = painterResource(R.drawable.bug_report),
-                title = { Text(stringResource(R.string.automix_debug)) },
-                description = { Text(stringResource(R.string.automix_debug_desc)) },
-                trailingContent = {
-                  Switch(
-                    checked = automixDebugOverlay,
-                    onCheckedChange = onAutomixDebugOverlayChange,
-                    thumbContent = {
-                      Icon(
-                        painter =
-                          painterResource(
-                            id = if (automixDebugOverlay) R.drawable.check else R.drawable.close
-                          ),
-                        contentDescription = null,
-                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                      )
-                    }
-                  )
-                },
-                onClick = { onAutomixDebugOverlayChange(!automixDebugOverlay) }
-              )
-            )
-          }
 
           add(
             Material3SettingsItem(
@@ -622,11 +625,11 @@ fun PlayerSettings(
                   value = historyDuration,
                   onValueChange = { onHistoryDurationChange(it.roundToInt().toFloat()) },
                   valueRange = 1f..100f,
-                  steps = 9
+                  steps = 9,
                 )
               },
-              trailingContent = { Text(text = historyDuration.roundToInt().toString()) }
-            )
+              trailingContent = { Text(text = historyDuration.roundToInt().toString()) },
+            ),
           )
           add(
             Material3SettingsItem(
@@ -635,23 +638,23 @@ fun PlayerSettings(
               title = { Text(stringResource(R.string.skip_silence)) },
               description = { Text(stringResource(R.string.skip_silence_desc)) },
               trailingContent = {
-                Switch(
+                EchoSwitch(
                   checked = skipSilence,
                   onCheckedChange = onSkipSilenceChange,
                   thumbContent = {
                     Icon(
                       painter =
                         painterResource(
-                          id = if (skipSilence) R.drawable.check else R.drawable.close
+                          id = if (skipSilence) R.drawable.check else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
+                  },
                 )
               },
-              onClick = { onSkipSilenceChange(!skipSilence) }
-            )
+              onClick = { onSkipSilenceChange(!skipSilence) },
+            ),
           )
           add(
             Material3SettingsItem(
@@ -660,7 +663,7 @@ fun PlayerSettings(
               title = { Text(stringResource(R.string.skip_silence_instant)) },
               description = { Text(stringResource(R.string.skip_silence_instant_desc)) },
               trailingContent = {
-                Switch(
+                EchoSwitch(
                   checked = skipSilenceInstant,
                   onCheckedChange = { onSkipSilenceInstantChange(it) },
                   enabled = skipSilence,
@@ -668,16 +671,16 @@ fun PlayerSettings(
                     Icon(
                       painter =
                         painterResource(
-                          id = if (skipSilenceInstant) R.drawable.check else R.drawable.close
+                          id = if (skipSilenceInstant) R.drawable.check else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
+                  },
                 )
               },
-              onClick = { if (skipSilence) onSkipSilenceInstantChange(!skipSilenceInstant) }
-            )
+              onClick = { if (skipSilence) onSkipSilenceInstantChange(!skipSilenceInstant) },
+            ),
           )
           add(
             Material3SettingsItem(
@@ -686,23 +689,46 @@ fun PlayerSettings(
               title = { Text(stringResource(R.string.audio_normalization)) },
               description = { Text(stringResource(R.string.audio_normalization_desc)) },
               trailingContent = {
-                Switch(
+                EchoSwitch(
                   checked = audioNormalization,
                   onCheckedChange = onAudioNormalizationChange,
                   thumbContent = {
                     Icon(
                       painter =
                         painterResource(
-                          id = if (audioNormalization) R.drawable.check else R.drawable.close
+                          id = if (audioNormalization) R.drawable.check else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
+                  },
                 )
               },
-              onClick = { onAudioNormalizationChange(!audioNormalization) }
-            )
+              onClick = { onAudioNormalizationChange(!audioNormalization) },
+            ),
+          )
+          add(
+            Material3SettingsItem(
+              isHighlighted = (highlightKey == stringResource(R.string.varispeed)),
+              icon = painterResource(R.drawable.speed),
+              title = { Text(stringResource(R.string.varispeed)) },
+              description = { Text(stringResource(R.string.varispeed_description)) },
+              trailingContent = {
+                EchoSwitch(
+                  checked = varispeed,
+                  onCheckedChange = onVarispeedChange,
+                  thumbContent = {
+                    Icon(
+                      painter =
+                        painterResource(id = if (varispeed) R.drawable.check else R.drawable.close),
+                      contentDescription = null,
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
+                    )
+                  },
+                )
+              },
+              onClick = { onVarispeedChange(!varispeed) },
+            ),
           )
           add(
             Material3SettingsItem(
@@ -720,50 +746,50 @@ fun PlayerSettings(
                       stringResource(R.string.loudness_preset_loud)
                     echo.music.iad1tya.constants.AudioLoudnessPreset.AGGRESSIVE ->
                       stringResource(R.string.loudness_preset_aggressive)
-                  }
+                  },
                 )
               },
-              onClick = { showLoudnessPresetDialog = true }
-            )
+              onClick = { showLoudnessPresetDialog = true },
+            ),
           )
           add(
             Material3SettingsItem(
               isHighlighted = (highlightKey == stringResource(R.string.spatial_audio)),
-              icon = painterResource(R.drawable.graphic_eq),
+              icon = painterResource(R.drawable.spatial_tracking_apple),
               title = { Text(stringResource(R.string.spatial_audio)) },
               description = { Text(stringResource(R.string.spatial_audio_desc)) },
               trailingContent = {
-                Switch(
+                EchoSwitch(
                   checked = spatialAudio,
                   onCheckedChange = onSpatialAudioChange,
                   thumbContent = {
                     Icon(
                       painter =
                         painterResource(
-                          id = if (spatialAudio) R.drawable.check else R.drawable.close
+                          id = if (spatialAudio) R.drawable.check else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
+                  },
                 )
               },
-              onClick = { onSpatialAudioChange(!spatialAudio) }
-            )
+              onClick = { onSpatialAudioChange(!spatialAudio) },
+            ),
           )
           add(
             Material3SettingsItem(
               isHighlighted = (highlightKey == stringResource(R.string.audio_offload)),
-              icon = painterResource(R.drawable.graphic_eq),
+              icon = painterResource(R.drawable.discover_tune),
               title = { Text(stringResource(R.string.audio_offload)) },
               description = {
                 Text(
                   if (crossfadeEnabled) stringResource(R.string.audio_offload_disabled_by_crossfade)
-                  else stringResource(R.string.audio_offload_description)
+                  else stringResource(R.string.audio_offload_description),
                 )
               },
               trailingContent = {
-                Switch(
+                EchoSwitch(
                   checked = if (crossfadeEnabled) false else audioOffload,
                   onCheckedChange = onAudioOffloadChange,
                   enabled = !crossfadeEnabled,
@@ -773,16 +799,16 @@ fun PlayerSettings(
                         painterResource(
                           id =
                             if (!crossfadeEnabled && audioOffload) R.drawable.check
-                            else R.drawable.close
+                            else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
+                  },
                 )
               },
-              onClick = { if (!crossfadeEnabled) onAudioOffloadChange(!audioOffload) }
-            )
+              onClick = { if (!crossfadeEnabled) onAudioOffloadChange(!audioOffload) },
+            ),
           )
 
           add(
@@ -792,23 +818,23 @@ fun PlayerSettings(
               title = { Text("Preload Next Song") },
               description = { Text("Cache the next song for gapless playback") },
               trailingContent = {
-                Switch(
+                EchoSwitch(
                   checked = preloadNextSongEnabled,
                   onCheckedChange = onPreloadNextSongEnabledChange,
                   thumbContent = {
                     Icon(
                       painter =
                         painterResource(
-                          id = if (preloadNextSongEnabled) R.drawable.check else R.drawable.close
+                          id = if (preloadNextSongEnabled) R.drawable.check else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
+                  },
                 )
               },
-              onClick = { onPreloadNextSongEnabledChange(!preloadNextSongEnabled) }
-            )
+              onClick = { onPreloadNextSongEnabledChange(!preloadNextSongEnabled) },
+            ),
           )
 
           if (preloadNextSongEnabled) {
@@ -822,11 +848,11 @@ fun PlayerSettings(
                     value = preloadNextSongLimit.toFloat(),
                     onValueChange = { onPreloadNextSongLimitChange(it.roundToInt()) },
                     valueRange = 1f..10f,
-                    steps = 9
+                    steps = 9,
                   )
                 },
-                trailingContent = { Text(text = preloadNextSongLimit.toString()) }
-              )
+                trailingContent = { Text(text = preloadNextSongLimit.toString()) },
+              ),
             )
 
             add(
@@ -836,23 +862,23 @@ fun PlayerSettings(
                 title = { Text("Preload Lyrics") },
                 description = { Text("Also cache lyrics for the preloaded songs") },
                 trailingContent = {
-                  Switch(
+                  EchoSwitch(
                     checked = preloadLyricsEnabled,
                     onCheckedChange = onPreloadLyricsEnabledChange,
                     thumbContent = {
                       Icon(
                         painter =
                           painterResource(
-                            id = if (preloadLyricsEnabled) R.drawable.check else R.drawable.close
+                            id = if (preloadLyricsEnabled) R.drawable.check else R.drawable.close,
                           ),
                         contentDescription = null,
-                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                        modifier = Modifier.size(SwitchDefaults.IconSize),
                       )
-                    }
+                    },
                   )
                 },
-                onClick = { onPreloadLyricsEnabledChange(!preloadLyricsEnabled) }
-              )
+                onClick = { onPreloadLyricsEnabledChange(!preloadLyricsEnabled) },
+              ),
             )
           }
 
@@ -864,23 +890,23 @@ fun PlayerSettings(
                 title = { Text(stringResource(R.string.google_cast)) },
                 description = { Text(stringResource(R.string.google_cast_description)) },
                 trailingContent = {
-                  Switch(
+                  EchoSwitch(
                     checked = enableGoogleCast,
                     onCheckedChange = onEnableGoogleCastChange,
                     thumbContent = {
                       Icon(
                         painter =
                           painterResource(
-                            id = if (enableGoogleCast) R.drawable.check else R.drawable.close
+                            id = if (enableGoogleCast) R.drawable.check else R.drawable.close,
                           ),
                         contentDescription = null,
-                        modifier = Modifier.size(SwitchDefaults.IconSize)
+                        modifier = Modifier.size(SwitchDefaults.IconSize),
                       )
-                    }
+                    },
                   )
                 },
-                onClick = { onEnableGoogleCastChange(!enableGoogleCast) }
-              )
+                onClick = { onEnableGoogleCastChange(!enableGoogleCast) },
+              ),
             )
           }
           add(
@@ -890,23 +916,23 @@ fun PlayerSettings(
               title = { Text(stringResource(R.string.seek_seconds_addup)) },
               description = { Text(stringResource(R.string.seek_seconds_addup_description)) },
               trailingContent = {
-                Switch(
+                EchoSwitch(
                   checked = seekExtraSeconds,
                   onCheckedChange = onSeekExtraSeconds,
                   thumbContent = {
                     Icon(
                       painter =
                         painterResource(
-                          id = if (seekExtraSeconds) R.drawable.check else R.drawable.close
+                          id = if (seekExtraSeconds) R.drawable.check else R.drawable.close,
                         ),
                       contentDescription = null,
-                      modifier = Modifier.size(SwitchDefaults.IconSize)
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
                     )
-                  }
+                  },
                 )
               },
-              onClick = { onSeekExtraSeconds(!seekExtraSeconds) }
-            )
+              onClick = { onSeekExtraSeconds(!seekExtraSeconds) },
+            ),
           )
           add(
             Material3SettingsItem(
@@ -914,10 +940,20 @@ fun PlayerSettings(
               icon = painterResource(R.drawable.echoequlizer),
               title = { Text(stringResource(R.string.echo_equalizer)) },
               description = { Text(stringResource(R.string.echo_equalizer_desc)) },
-              onClick = { navController.navigate("settings/equalizer") }
-            )
+              onClick = { navController.navigate("settings/equalizer") },
+            ),
           )
-        }
+          add(
+            Material3SettingsItem(
+              icon = painterResource(R.drawable.ic_audio_lab),
+              title = { Text("Audio Lab & Signal Path") },
+              description = {
+                Text("Progenitor studio reverb, Spatial 8D orbit, and live DSP signal path")
+              },
+              onClick = { navController.navigate("settings/audio_lab") },
+            ),
+          )
+        },
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -933,22 +969,22 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.persistent_queue)) },
             description = { Text(stringResource(R.string.persistent_queue_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = persistentQueue,
                 onCheckedChange = onPersistentQueueChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (persistentQueue) R.drawable.check else R.drawable.close
+                        id = if (persistentQueue) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onPersistentQueueChange(!persistentQueue) }
+            onClick = { onPersistentQueueChange(!persistentQueue) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.auto_load_more)),
@@ -956,22 +992,22 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.auto_load_more)) },
             description = { Text(stringResource(R.string.auto_load_more_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = autoLoadMore,
                 onCheckedChange = onAutoLoadMoreChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (autoLoadMore) R.drawable.check else R.drawable.close
+                        id = if (autoLoadMore) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onAutoLoadMoreChange(!autoLoadMore) }
+            onClick = { onAutoLoadMoreChange(!autoLoadMore) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.auto_download_on_like)),
@@ -979,22 +1015,62 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.auto_download_on_like)) },
             description = { Text(stringResource(R.string.auto_download_on_like_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = autoDownloadOnLike,
                 onCheckedChange = onAutoDownloadOnLikeChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (autoDownloadOnLike) R.drawable.check else R.drawable.close
+                        id = if (autoDownloadOnLike) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onAutoDownloadOnLikeChange(!autoDownloadOnLike) }
+            onClick = { onAutoDownloadOnLikeChange(!autoDownloadOnLike) },
+          ),
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == stringResource(R.string.auto_download_on_listen)),
+            icon = painterResource(R.drawable.download),
+            title = { Text(stringResource(R.string.auto_download_on_listen)) },
+            description = { Text(stringResource(R.string.auto_download_on_listen_desc)) },
+            trailingContent = {
+              EchoSwitch(
+                checked = autoDownloadOnListen,
+                onCheckedChange = onAutoDownloadOnListenChange,
+                thumbContent = {
+                  Icon(
+                    painter =
+                      painterResource(
+                        id = if (autoDownloadOnListen) R.drawable.check else R.drawable.close,
+                      ),
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
+              )
+            },
+            onClick = { onAutoDownloadOnListenChange(!autoDownloadOnListen) },
+          ),
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == stringResource(R.string.auto_download_limit)),
+            icon = painterResource(R.drawable.download),
+            title = { Text(stringResource(R.string.auto_download_limit)) },
+            description = {
+              Text(
+                if (autoDownloadLimit == 0) stringResource(R.string.auto_download_limit_unlimited)
+                else
+                  pluralStringResource(
+                    R.plurals.auto_download_limit_songs,
+                    autoDownloadLimit,
+                    autoDownloadLimit,
+                  ),
+              )
+            },
+            onClick = { showAutoDownloadLimitDialog = true },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.enable_similar_content)),
@@ -1002,22 +1078,22 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.enable_similar_content)) },
             description = { Text(stringResource(R.string.similar_content_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = similarContentEnabled,
                 onCheckedChange = similarContentEnabledChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (similarContentEnabled) R.drawable.check else R.drawable.close
+                        id = if (similarContentEnabled) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { similarContentEnabledChange(!similarContentEnabled) }
+            onClick = { similarContentEnabledChange(!similarContentEnabled) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.persistent_shuffle_title)),
@@ -1025,7 +1101,7 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.persistent_shuffle_title)) },
             description = { Text(stringResource(R.string.persistent_shuffle_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = persistentShuffleAcrossQueues,
                 onCheckedChange = onPersistentShuffleAcrossQueuesChange,
                 thumbContent = {
@@ -1033,15 +1109,15 @@ fun PlayerSettings(
                     painter =
                       painterResource(
                         id =
-                          if (persistentShuffleAcrossQueues) R.drawable.check else R.drawable.close
+                          if (persistentShuffleAcrossQueues) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onPersistentShuffleAcrossQueuesChange(!persistentShuffleAcrossQueues) }
+            onClick = { onPersistentShuffleAcrossQueuesChange(!persistentShuffleAcrossQueues) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.remember_shuffle_and_repeat)),
@@ -1049,22 +1125,22 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.remember_shuffle_and_repeat)) },
             description = { Text(stringResource(R.string.remember_shuffle_and_repeat_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = rememberShuffleAndRepeat,
                 onCheckedChange = onRememberShuffleAndRepeatChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (rememberShuffleAndRepeat) R.drawable.check else R.drawable.close
+                        id = if (rememberShuffleAndRepeat) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onRememberShuffleAndRepeatChange(!rememberShuffleAndRepeat) }
+            onClick = { onRememberShuffleAndRepeatChange(!rememberShuffleAndRepeat) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.shuffle_playlist_first)),
@@ -1072,22 +1148,22 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.shuffle_playlist_first)) },
             description = { Text(stringResource(R.string.shuffle_playlist_first_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = shufflePlaylistFirst,
                 onCheckedChange = onShufflePlaylistFirstChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (shufflePlaylistFirst) R.drawable.check else R.drawable.close
+                        id = if (shufflePlaylistFirst) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onShufflePlaylistFirstChange(!shufflePlaylistFirst) }
+            onClick = { onShufflePlaylistFirstChange(!shufflePlaylistFirst) },
           ),
           Material3SettingsItem(
             isHighlighted =
@@ -1096,7 +1172,7 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.prevent_duplicate_tracks_in_queue)) },
             description = { Text(stringResource(R.string.prevent_duplicate_tracks_in_queue_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = preventDuplicateTracksInQueue,
                 onCheckedChange = onPreventDuplicateTracksInQueueChange,
                 thumbContent = {
@@ -1104,15 +1180,15 @@ fun PlayerSettings(
                     painter =
                       painterResource(
                         id =
-                          if (preventDuplicateTracksInQueue) R.drawable.check else R.drawable.close
+                          if (preventDuplicateTracksInQueue) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onPreventDuplicateTracksInQueueChange(!preventDuplicateTracksInQueue) }
+            onClick = { onPreventDuplicateTracksInQueueChange(!preventDuplicateTracksInQueue) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.auto_skip_next_on_error)),
@@ -1120,24 +1196,24 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.auto_skip_next_on_error)) },
             description = { Text(stringResource(R.string.auto_skip_next_on_error_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = autoSkipNextOnError,
                 onCheckedChange = onAutoSkipNextOnErrorChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (autoSkipNextOnError) R.drawable.check else R.drawable.close
+                        id = if (autoSkipNextOnError) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onAutoSkipNextOnErrorChange(!autoSkipNextOnError) }
-          )
-        )
+            onClick = { onAutoSkipNextOnErrorChange(!autoSkipNextOnError) },
+          ),
+        ),
     )
 
     Spacer(modifier = Modifier.height(16.dp))
@@ -1153,22 +1229,48 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.stop_music_on_task_clear)) },
             description = { Text(stringResource(R.string.stop_music_on_task_clear_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = stopMusicOnTaskClear,
                 onCheckedChange = onStopMusicOnTaskClearChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (stopMusicOnTaskClear) R.drawable.check else R.drawable.close
+                        id = if (stopMusicOnTaskClear) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onStopMusicOnTaskClearChange(!stopMusicOnTaskClear) }
+            onClick = { onStopMusicOnTaskClearChange(!stopMusicOnTaskClear) },
+          ),
+          Material3SettingsItem(
+            icon = painterResource(R.drawable.cast_tv),
+            title = { Text("Echo Connect (LAN Sync)") },
+            description = {
+              Text(
+                "Discover Echo Music Desktop on your Wi-Fi for playback handoff, remote control, and podcast sync",
+              )
+            },
+            trailingContent = {
+              EchoSwitch(
+                checked = lanSyncEnabled,
+                onCheckedChange = onLanSyncEnabledChange,
+                thumbContent = {
+                  Icon(
+                    painter =
+                      painterResource(
+                        id = if (lanSyncEnabled) R.drawable.check else R.drawable.close,
+                      ),
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
+              )
+            },
+            onClick = { onLanSyncEnabledChange(!lanSyncEnabled) },
           ),
           Material3SettingsItem(
             isHighlighted =
@@ -1177,7 +1279,7 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.pause_music_when_media_is_muted)) },
             description = { Text(stringResource(R.string.pause_music_when_media_is_muted_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = pauseOnMute,
                 onCheckedChange = onPauseOnMuteChange,
                 thumbContent = {
@@ -1185,12 +1287,36 @@ fun PlayerSettings(
                     painter =
                       painterResource(id = if (pauseOnMute) R.drawable.check else R.drawable.close),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onPauseOnMuteChange(!pauseOnMute) }
+            onClick = { onPauseOnMuteChange(!pauseOnMute) },
+          ),
+          Material3SettingsItem(
+            isHighlighted =
+              (highlightKey == stringResource(R.string.screen_off_volume_key_controls)),
+            icon = painterResource(R.drawable.volume_up),
+            title = { Text(stringResource(R.string.screen_off_volume_key_controls)) },
+            description = { Text(stringResource(R.string.screen_off_volume_key_controls_desc)) },
+            trailingContent = {
+              EchoSwitch(
+                checked = screenOffVolumeKeyControls,
+                onCheckedChange = onScreenOffVolumeKeyControlsChange,
+                thumbContent = {
+                  Icon(
+                    painter =
+                      painterResource(
+                        id = if (screenOffVolumeKeyControls) R.drawable.check else R.drawable.close,
+                      ),
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
+              )
+            },
+            onClick = { onScreenOffVolumeKeyControlsChange(!screenOffVolumeKeyControls) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.resume_on_bluetooth_connect)),
@@ -1198,22 +1324,47 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.resume_on_bluetooth_connect)) },
             description = { Text(stringResource(R.string.resume_on_bluetooth_connect_desc)) },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = resumeOnBluetoothConnect,
                 onCheckedChange = onResumeOnBluetoothConnectChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (resumeOnBluetoothConnect) R.drawable.check else R.drawable.close
+                        id = if (resumeOnBluetoothConnect) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onResumeOnBluetoothConnectChange(!resumeOnBluetoothConnect) }
+            onClick = { onResumeOnBluetoothConnectChange(!resumeOnBluetoothConnect) },
+          ),
+          Material3SettingsItem(
+            isHighlighted =
+              (highlightKey == stringResource(R.string.autoplay_on_automotive_connect)),
+            icon = painterResource(R.drawable.auto_play),
+            title = { Text(stringResource(R.string.autoplay_on_automotive_connect)) },
+            description = { Text(stringResource(R.string.autoplay_on_automotive_connect_desc)) },
+            trailingContent = {
+              EchoSwitch(
+                checked = autoplayOnAutomotiveConnect,
+                onCheckedChange = onAutoplayOnAutomotiveConnectChange,
+                thumbContent = {
+                  Icon(
+                    painter =
+                      painterResource(
+                        id =
+                          if (autoplayOnAutomotiveConnect) R.drawable.check else R.drawable.close,
+                      ),
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
+              )
+            },
+            onClick = { onAutoplayOnAutomotiveConnectChange(!autoplayOnAutomotiveConnect) },
           ),
           Material3SettingsItem(
             isHighlighted =
@@ -1224,22 +1375,22 @@ fun PlayerSettings(
               Text(stringResource(R.string.keep_screen_on_when_player_is_expanded_desc))
             },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = keepScreenOn,
                 onCheckedChange = onKeepScreenOnChange,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (keepScreenOn) R.drawable.check else R.drawable.close
+                        id = if (keepScreenOn) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onKeepScreenOnChange(!keepScreenOn) }
+            onClick = { onKeepScreenOnChange(!keepScreenOn) },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.export_desc)),
@@ -1247,31 +1398,54 @@ fun PlayerSettings(
             title = { Text(stringResource(R.string.export_desc)) },
             description = { Text("Show 'Export as MP3' in menus") },
             trailingContent = {
-              Switch(
+              EchoSwitch(
                 checked = enableExportAsMp3,
                 onCheckedChange = onEnableExportAsMp3Change,
                 thumbContent = {
                   Icon(
                     painter =
                       painterResource(
-                        id = if (enableExportAsMp3) R.drawable.check else R.drawable.close
+                        id = if (enableExportAsMp3) R.drawable.check else R.drawable.close,
                       ),
                     contentDescription = null,
-                    modifier = Modifier.size(SwitchDefaults.IconSize)
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
                   )
-                }
+                },
               )
             },
-            onClick = { onEnableExportAsMp3Change(!enableExportAsMp3) }
-          )
-        )
+            onClick = { onEnableExportAsMp3Change(!enableExportAsMp3) },
+          ),
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == stringResource(R.string.show_best_part)),
+            icon = painterResource(R.drawable.music_note),
+            title = { Text(stringResource(R.string.show_best_part)) },
+            description = { Text(stringResource(R.string.show_best_part_subtitle)) },
+            trailingContent = {
+              EchoSwitch(
+                checked = showBestPart,
+                onCheckedChange = onShowBestPartChange,
+                thumbContent = {
+                  Icon(
+                    painter =
+                      painterResource(
+                        id = if (showBestPart) R.drawable.check else R.drawable.close,
+                      ),
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
+              )
+            },
+            onClick = { onShowBestPartChange(!showBestPart) },
+          ),
+        ),
     )
     Spacer(modifier = Modifier.height(16.dp))
 
     Spacer(
       Modifier.windowInsetsPadding(
-        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom)
-      )
+        LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Bottom),
+      ),
     )
   }
 
@@ -1281,6 +1455,6 @@ fun PlayerSettings(
       IconButton(onClick = navController::navigateUp, onLongClick = navController::backToMain) {
         Icon(painterResource(R.drawable.arrow_back), contentDescription = null)
       }
-    }
+    },
   )
 }

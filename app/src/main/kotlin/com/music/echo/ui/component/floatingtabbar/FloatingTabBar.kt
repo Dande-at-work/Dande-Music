@@ -30,15 +30,17 @@ import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Indication
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,11 +53,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
-
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
-
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,12 +66,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,6 +82,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -128,12 +127,12 @@ fun FloatingTabBar(
   sizes: FloatingTabBarSizes = FloatingTabBarDefaults.sizes(),
   elevations: FloatingTabBarElevations = FloatingTabBarDefaults.elevations(),
   contentKey: Any? = null,
-  content: FloatingTabBarScope.() -> Unit
+  content: FloatingTabBarScope.() -> Unit,
 ) {
   val scrollConnection =
     rememberFloatingTabBarScrollConnection(
       initialIsInline = isInline,
-      inlineBehavior = FloatingTabBarInlineBehavior.Never
+      inlineBehavior = FloatingTabBarInlineBehavior.Never,
     )
 
   LaunchedEffect(isInline) {
@@ -152,7 +151,7 @@ fun FloatingTabBar(
     sizes = sizes,
     elevations = elevations,
     contentKey = contentKey,
-    content = content
+    content = content,
   )
 }
 
@@ -195,7 +194,7 @@ fun FloatingTabBar(
   sizes: FloatingTabBarSizes = FloatingTabBarDefaults.sizes(),
   elevations: FloatingTabBarElevations = FloatingTabBarDefaults.elevations(),
   contentKey: Any? = null,
-  content: FloatingTabBarScope.() -> Unit
+  content: FloatingTabBarScope.() -> Unit,
 ) {
   val scope = remember(contentKey) { FloatingTabBarScopeImpl().apply { content() } }
 
@@ -205,7 +204,7 @@ fun FloatingTabBar(
     AnimatedContent(
       targetState = scrollConnection.isInline,
       transitionSpec = { fadeIn() togetherWith fadeOut() },
-      contentAlignment = Alignment.BottomCenter
+      contentAlignment = Alignment.BottomCenter,
     ) { isInline ->
       if (isInline) {
         InlineBar(
@@ -219,7 +218,7 @@ fun FloatingTabBar(
           sizes = sizes,
           elevations = elevations,
           tabBarContentModifier = tabBarContentModifier,
-          animatedVisibilityScope = this@AnimatedContent
+          animatedVisibilityScope = this@AnimatedContent,
         )
       } else {
         ExpandedBar(
@@ -232,7 +231,7 @@ fun FloatingTabBar(
           sizes = sizes,
           elevations = elevations,
           tabBarContentModifier = tabBarContentModifier,
-          animatedVisibilityScope = this@AnimatedContent
+          animatedVisibilityScope = this@AnimatedContent,
         )
       }
     }
@@ -252,7 +251,7 @@ class FloatingTabBarScrollConnection(
   initialIsInline: Boolean = false,
   private val scrollThresholdPx: Float,
   private val inlineBehavior: FloatingTabBarInlineBehavior =
-    FloatingTabBarInlineBehavior.OnScrollDown
+    FloatingTabBarInlineBehavior.OnScrollDown,
 ) : NestedScrollConnection {
   var isInline by mutableStateOf(initialIsInline)
     private set
@@ -333,7 +332,7 @@ class FloatingTabBarScrollConnection(
 fun rememberFloatingTabBarScrollConnection(
   initialIsInline: Boolean = false,
   scrollThreshold: Dp = 50.dp,
-  inlineBehavior: FloatingTabBarInlineBehavior = FloatingTabBarInlineBehavior.OnScrollDown
+  inlineBehavior: FloatingTabBarInlineBehavior = FloatingTabBarInlineBehavior.OnScrollDown,
 ): FloatingTabBarScrollConnection =
   with(LocalDensity.current) {
     val scrollThresholdPx = scrollThreshold.toPx()
@@ -351,7 +350,7 @@ enum class FloatingTabBarInlineBehavior {
   OnScrollDown,
 
   /** Transition to inline when scrolling up */
-  OnScrollUp
+  OnScrollUp,
 }
 
 interface FloatingTabBarScope {
@@ -370,7 +369,8 @@ interface FloatingTabBarScope {
     title: @Composable () -> Unit,
     icon: @Composable () -> Unit,
     onClick: () -> Unit,
-    indication: (@Composable () -> Indication)? = { LocalIndication.current }
+    onLongClick: (() -> Unit)? = null,
+    indication: (@Composable () -> Indication)? = { LocalIndication.current },
   )
 
   /**
@@ -388,7 +388,8 @@ interface FloatingTabBarScope {
     key: Any,
     icon: @Composable () -> Unit,
     onClick: () -> Unit,
-    indication: (@Composable () -> Indication)? = { LocalIndication.current }
+    onLongClick: (() -> Unit)? = null,
+    indication: (@Composable () -> Indication)? = { LocalIndication.current },
   )
 }
 
@@ -404,7 +405,7 @@ private fun SharedTransitionScope.InlineBar(
   sizes: FloatingTabBarSizes,
   elevations: FloatingTabBarElevations,
   tabBarContentModifier: Modifier,
-  animatedVisibilityScope: AnimatedVisibilityScope
+  animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
   val inlineTab = scope.getInlineTab(selectedTabKey)
   val standaloneTab = scope.standaloneTab
@@ -418,7 +419,7 @@ private fun SharedTransitionScope.InlineBar(
     modifier =
       Modifier.fillMaxWidth()
         .then(if (accessory == null) Modifier.wrapContentWidth() else Modifier)
-        .height(56.dp)
+        .height(56.dp),
   ) {
     if (hasInlineTab) {
       InlineTab(
@@ -430,7 +431,7 @@ private fun SharedTransitionScope.InlineBar(
         elevations = elevations,
         animatedVisibilityScope = animatedVisibilityScope,
         tabBarContentModifier = tabBarContentModifier,
-        modifier = Modifier.fillMaxHeight().aspectRatio(1f)
+        modifier = Modifier.fillMaxHeight().aspectRatio(1f),
       )
     }
 
@@ -442,7 +443,7 @@ private fun SharedTransitionScope.InlineBar(
         colors = colors,
         elevations = elevations,
         animatedVisibilityScope = animatedVisibilityScope,
-        modifier = Modifier.weight(1f).fillMaxHeight()
+        modifier = Modifier.weight(1f).fillMaxHeight(),
       )
     }
 
@@ -454,7 +455,7 @@ private fun SharedTransitionScope.InlineBar(
         elevations = elevations,
         animatedVisibilityScope = animatedVisibilityScope,
         tabBarContentModifier = tabBarContentModifier,
-        modifier = Modifier.fillMaxHeight().aspectRatio(1f)
+        modifier = Modifier.fillMaxHeight().aspectRatio(1f),
       )
     }
   }
@@ -470,7 +471,7 @@ private fun SharedTransitionScope.InlineTab(
   elevations: FloatingTabBarElevations,
   animatedVisibilityScope: AnimatedVisibilityScope,
   modifier: Modifier,
-  tabBarContentModifier: Modifier
+  tabBarContentModifier: Modifier,
 ) {
   Box(
     contentAlignment = Alignment.Center,
@@ -479,21 +480,22 @@ private fun SharedTransitionScope.InlineTab(
         .sharedElement(
           sharedContentState = rememberSharedContentState("tabGroup"),
           animatedVisibilityScope = animatedVisibilityScope,
-          zIndexInOverlay = 1f
+          zIndexInOverlay = 1f,
         )
         .shadow(shape = shapes.tabBarShape, elevation = elevations.inlineElevation)
         .background(color = colors.backgroundColor, shape = shapes.tabBarShape)
         .clip(shapes.tabBarShape)
         .then(tabBarContentModifier)
-        .clickable(
+        .combinedClickable(
           onClick = {
             onInlineTabClick()
             inlineTab.onClick()
           },
+          onLongClick = inlineTab.onLongClick,
           indication = inlineTab.indication?.invoke(),
-          interactionSource = remember { MutableInteractionSource() }
+          interactionSource = remember { MutableInteractionSource() },
         )
-        .padding(sizes.tabInlineContentPadding)
+        .padding(sizes.tabInlineContentPadding),
   ) {
     Tab(
       icon = {
@@ -501,14 +503,14 @@ private fun SharedTransitionScope.InlineTab(
           Modifier.sharedElement(
             sharedContentState = rememberSharedContentState("tab#${inlineTab.key}-icon"),
             animatedVisibilityScope = animatedVisibilityScope,
-            zIndexInOverlay = 1f
-          )
+            zIndexInOverlay = 1f,
+          ),
         ) {
           inlineTab.icon()
         }
       },
       title = { inlineTab.title() },
-      isInline = true
+      isInline = true,
     )
   }
 }
@@ -521,7 +523,7 @@ private fun SharedTransitionScope.InlineStandaloneTab(
   elevations: FloatingTabBarElevations,
   animatedVisibilityScope: AnimatedVisibilityScope,
   modifier: Modifier,
-  tabBarContentModifier: Modifier
+  tabBarContentModifier: Modifier,
 ) {
   Tab(
     icon = standaloneTab.icon,
@@ -533,17 +535,18 @@ private fun SharedTransitionScope.InlineStandaloneTab(
         .sharedElement(
           sharedContentState = rememberSharedContentState("standaloneTab"),
           animatedVisibilityScope = animatedVisibilityScope,
-          zIndexInOverlay = 1f
+          zIndexInOverlay = 1f,
         )
         .shadow(shape = shapes.standaloneTabShape, elevation = elevations.inlineElevation)
         .background(color = colors.backgroundColor, shape = shapes.standaloneTabShape)
         .clip(shapes.standaloneTabShape)
         .then(tabBarContentModifier)
-        .clickable(
+        .combinedClickable(
           onClick = standaloneTab.onClick,
+          onLongClick = standaloneTab.onLongClick,
           indication = standaloneTab.indication?.invoke(),
-          interactionSource = remember { MutableInteractionSource() }
-        )
+          interactionSource = remember { MutableInteractionSource() },
+        ),
   )
 }
 
@@ -555,7 +558,7 @@ private fun SharedTransitionScope.InlineAccessory(
   shapes: FloatingTabBarShapes,
   elevations: FloatingTabBarElevations,
   animatedVisibilityScope: AnimatedVisibilityScope,
-  modifier: Modifier
+  modifier: Modifier,
 ) {
   accessory?.let { accessory ->
     Box(
@@ -564,22 +567,22 @@ private fun SharedTransitionScope.InlineAccessory(
           if (isAccessoryShared) {
             Modifier.sharedElement(
               sharedContentState = rememberSharedContentState("accessory"),
-              animatedVisibilityScope = animatedVisibilityScope
+              animatedVisibilityScope = animatedVisibilityScope,
             )
           } else {
             Modifier.animateEnterExitAccessory(
               sharedTransitionScope = this,
-              animatedVisibilityScope = animatedVisibilityScope
+              animatedVisibilityScope = animatedVisibilityScope,
             )
-          }
-        )
+          },
+        ),
     ) {
       accessory(
         Modifier.fillMaxSize()
           .shadow(shape = shapes.accessoryShape, elevation = elevations.inlineElevation)
           .background(color = colors.accessoryBackgroundColor, shapes.accessoryShape)
           .clip(shapes.accessoryShape),
-        animatedVisibilityScope
+        animatedVisibilityScope,
       )
     }
   }
@@ -596,7 +599,7 @@ private fun SharedTransitionScope.ExpandedBar(
   sizes: FloatingTabBarSizes,
   elevations: FloatingTabBarElevations,
   tabBarContentModifier: Modifier,
-  animatedVisibilityScope: AnimatedVisibilityScope
+  animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
   val standaloneTab = scope.standaloneTab
   val hasTabGroup = scope.tabs.isNotEmpty()
@@ -606,7 +609,9 @@ private fun SharedTransitionScope.ExpandedBar(
   Column(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(sizes.componentSpacing),
-    modifier = Modifier.width(IntrinsicSize.Min)
+    modifier =
+      if (accessory != null) Modifier.widthIn(max = 480.dp).fillMaxWidth()
+      else Modifier.width(IntrinsicSize.Min),
   ) {
     if (accessory != null) {
       ExpandedAccessory(
@@ -616,14 +621,14 @@ private fun SharedTransitionScope.ExpandedBar(
         colors = colors,
         elevations = elevations,
         animatedVisibilityScope = animatedVisibilityScope,
-        modifier = Modifier.fillMaxWidth().height(56.dp)
+        modifier = Modifier.fillMaxWidth().height(56.dp),
       )
     }
 
     Row(
       horizontalArrangement = Arrangement.spacedBy(sizes.componentSpacing),
       verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.height(56.dp)
+      modifier = Modifier.height(56.dp),
     ) {
       if (hasTabGroup) {
         ExpandedTabs(
@@ -635,7 +640,7 @@ private fun SharedTransitionScope.ExpandedBar(
           elevations = elevations,
           animatedVisibilityScope = animatedVisibilityScope,
           tabBarContentModifier = tabBarContentModifier,
-          modifier = Modifier.fillMaxHeight()
+          modifier = Modifier.fillMaxHeight(),
         )
       }
 
@@ -647,7 +652,7 @@ private fun SharedTransitionScope.ExpandedBar(
           elevations = elevations,
           animatedVisibilityScope = animatedVisibilityScope,
           tabBarContentModifier = tabBarContentModifier,
-          modifier = Modifier.fillMaxHeight().aspectRatio(1f)
+          modifier = Modifier.fillMaxHeight().aspectRatio(1f),
         )
       }
     }
@@ -662,7 +667,7 @@ private fun SharedTransitionScope.ExpandedAccessory(
   shapes: FloatingTabBarShapes,
   elevations: FloatingTabBarElevations,
   animatedVisibilityScope: AnimatedVisibilityScope,
-  modifier: Modifier
+  modifier: Modifier,
 ) {
   Box(
     modifier =
@@ -670,21 +675,21 @@ private fun SharedTransitionScope.ExpandedAccessory(
         if (isAccessoryShared) {
           Modifier.sharedElement(
             sharedContentState = rememberSharedContentState("accessory"),
-            animatedVisibilityScope = animatedVisibilityScope
+            animatedVisibilityScope = animatedVisibilityScope,
           )
         } else {
           Modifier.animateEnterExitAccessory(
             sharedTransitionScope = this,
-            animatedVisibilityScope = animatedVisibilityScope
+            animatedVisibilityScope = animatedVisibilityScope,
           )
-        }
-      )
+        },
+      ),
   ) {
     accessory(
       Modifier.shadow(shape = shapes.accessoryShape, elevation = elevations.expandedElevation)
         .background(color = colors.accessoryBackgroundColor, shapes.accessoryShape)
         .clip(shapes.accessoryShape),
-      animatedVisibilityScope
+      animatedVisibilityScope,
     )
   }
 }
@@ -699,7 +704,7 @@ private fun SharedTransitionScope.ExpandedTabs(
   elevations: FloatingTabBarElevations,
   animatedVisibilityScope: AnimatedVisibilityScope,
   modifier: Modifier,
-  tabBarContentModifier: Modifier
+  tabBarContentModifier: Modifier,
 ) {
   val inlineTab = scope.getInlineTab(selectedTabKey)
   val tabWidths = remember { mutableStateMapOf<Int, Dp>() }
@@ -712,9 +717,24 @@ private fun SharedTransitionScope.ExpandedTabs(
   val targetHeight = tabHeights[selectedIndex] ?: 0.dp
   val targetOffset = tabOffsets[selectedIndex] ?: 0.dp
 
-  val animatedWidth by animateDpAsState(targetValue = targetWidth, label = "width", animationSpec = spring(stiffness = 500f, dampingRatio = 0.9f))
-  val animatedHeight by animateDpAsState(targetValue = targetHeight, label = "height", animationSpec = spring(stiffness = 500f, dampingRatio = 0.9f))
-  val animatedOffset by animateDpAsState(targetValue = targetOffset, label = "offset", animationSpec = spring(stiffness = 500f, dampingRatio = 0.9f))
+  val animatedWidth by
+    animateDpAsState(
+      targetValue = targetWidth,
+      label = "width",
+      animationSpec = spring(stiffness = 500f, dampingRatio = 0.9f),
+    )
+  val animatedHeight by
+    animateDpAsState(
+      targetValue = targetHeight,
+      label = "height",
+      animationSpec = spring(stiffness = 500f, dampingRatio = 0.9f),
+    )
+  val animatedOffset by
+    animateDpAsState(
+      targetValue = targetOffset,
+      label = "offset",
+      animationSpec = spring(stiffness = 500f, dampingRatio = 0.9f),
+    )
 
   Box(
     contentAlignment = Alignment.CenterStart,
@@ -723,7 +743,7 @@ private fun SharedTransitionScope.ExpandedTabs(
         .sharedElement(
           sharedContentState = rememberSharedContentState("tabGroup"),
           animatedVisibilityScope = animatedVisibilityScope,
-          zIndexInOverlay = 1f
+          zIndexInOverlay = 1f,
         )
         .shadow(shape = shapes.tabBarShape, elevation = elevations.expandedElevation)
         .background(color = colors.backgroundColor, shape = shapes.tabBarShape)
@@ -731,22 +751,21 @@ private fun SharedTransitionScope.ExpandedTabs(
         .then(tabBarContentModifier)
         .padding(sizes.tabBarContentPadding)
         .wrapContentWidth(align = Alignment.Start, unbounded = true)
-        .animateContentSize()
+        .animateContentSize(),
   ) {
     if (targetWidth > 0.dp) {
       Box(
-        Modifier
-          .offset(x = animatedOffset)
+        Modifier.offset(x = animatedOffset)
           .width(animatedWidth)
           .height(52.dp)
           .clip(shapes.tabShape)
-          .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.25f))
+          .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.25f)),
       )
     }
 
     Row(
       horizontalArrangement = Arrangement.spacedBy(sizes.tabSpacing),
-      verticalAlignment = Alignment.CenterVertically
+      verticalAlignment = Alignment.CenterVertically,
     ) {
       scope.tabs.forEachIndexed { index, tab ->
         Tab(
@@ -758,14 +777,14 @@ private fun SharedTransitionScope.ExpandedTabs(
                   Modifier.sharedElement(
                     sharedContentState = rememberSharedContentState("tab#${tab.key}-icon"),
                     animatedVisibilityScope = animatedVisibilityScope,
-                    zIndexInOverlay = 1f
+                    zIndexInOverlay = 1f,
                   )
                 } else {
                   Modifier.animateEnterExitTab(
                     sharedTransitionScope = this@ExpandedTabs,
-                    animatedVisibilityScope = animatedVisibilityScope
+                    animatedVisibilityScope = animatedVisibilityScope,
                   )
-                }
+                },
             ) {
               tab.icon()
             }
@@ -774,8 +793,8 @@ private fun SharedTransitionScope.ExpandedTabs(
             Box(
               Modifier.animateEnterExitTab(
                 sharedTransitionScope = this@ExpandedTabs,
-                animatedVisibilityScope = animatedVisibilityScope
-              )
+                animatedVisibilityScope = animatedVisibilityScope,
+              ),
             ) {
               tab.title()
             }
@@ -789,12 +808,13 @@ private fun SharedTransitionScope.ExpandedTabs(
               }
               .skipToLookaheadSize()
               .clip(shapes.tabShape)
-              .clickable(
+              .combinedClickable(
                 onClick = tab.onClick,
+                onLongClick = tab.onLongClick,
                 indication = tab.indication?.invoke(),
-                interactionSource = remember { MutableInteractionSource() }
+                interactionSource = remember { MutableInteractionSource() },
               )
-              .padding(sizes.tabExpandedContentPadding)
+              .padding(sizes.tabExpandedContentPadding),
         )
       }
     }
@@ -809,7 +829,7 @@ private fun SharedTransitionScope.ExpandedStandaloneTab(
   elevations: FloatingTabBarElevations,
   animatedVisibilityScope: AnimatedVisibilityScope,
   modifier: Modifier,
-  tabBarContentModifier: Modifier
+  tabBarContentModifier: Modifier,
 ) {
   Tab(
     icon = standaloneTab.icon,
@@ -821,17 +841,18 @@ private fun SharedTransitionScope.ExpandedStandaloneTab(
         .sharedElement(
           sharedContentState = rememberSharedContentState("standaloneTab"),
           animatedVisibilityScope = animatedVisibilityScope,
-          zIndexInOverlay = 1f
+          zIndexInOverlay = 1f,
         )
         .shadow(shape = shapes.standaloneTabShape, elevation = elevations.expandedElevation)
         .background(color = colors.backgroundColor, shape = shapes.standaloneTabShape)
         .clip(shapes.standaloneTabShape)
         .then(tabBarContentModifier)
-        .clickable(
+        .combinedClickable(
           onClick = standaloneTab.onClick,
+          onLongClick = standaloneTab.onLongClick,
           indication = standaloneTab.indication?.invoke(),
-          interactionSource = remember { MutableInteractionSource() }
-        )
+          interactionSource = remember { MutableInteractionSource() },
+        ),
   )
 }
 
@@ -842,23 +863,25 @@ private fun Tab(
   isInline: Boolean,
   modifier: Modifier = Modifier,
   isStandalone: Boolean = false,
-  isSelected: Boolean = false
+  isSelected: Boolean = false,
 ) {
   Row(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.Center,
-    modifier = modifier
+    modifier = modifier,
   ) {
     icon()
     if (!isStandalone && !isInline) {
       androidx.compose.animation.AnimatedVisibility(
         visible = isSelected,
-        enter = androidx.compose.animation.expandHorizontally(expandFrom = Alignment.Start) + androidx.compose.animation.fadeIn(),
-        exit = androidx.compose.animation.shrinkHorizontally(shrinkTowards = Alignment.Start) + androidx.compose.animation.fadeOut()
+        enter =
+          androidx.compose.animation.expandHorizontally(expandFrom = Alignment.Start) +
+            androidx.compose.animation.fadeIn(),
+        exit =
+          androidx.compose.animation.shrinkHorizontally(shrinkTowards = Alignment.Start) +
+            androidx.compose.animation.fadeOut(),
       ) {
-        Box(Modifier.padding(start = 4.dp)) {
-          title()
-        }
+        Box(Modifier.padding(start = 4.dp)) { title() }
       }
     }
   }
@@ -872,22 +895,21 @@ private fun Tab(
 @Composable
 private fun Modifier.animateEnterExitAccessory(
   sharedTransitionScope: SharedTransitionScope,
-  animatedVisibilityScope: AnimatedVisibilityScope
+  animatedVisibilityScope: AnimatedVisibilityScope,
 ): Modifier =
   with(sharedTransitionScope) {
     with(animatedVisibilityScope) {
-      val animatedAlpha by
-        transition.animateFloat { targetState ->
-          when (targetState) {
-            EnterExitState.Visible -> 1f
-            else -> 0f
-          }
+      val animatedAlpha by transition.animateFloat { targetState ->
+        when (targetState) {
+          EnterExitState.Visible -> 1f
+          else -> 0f
         }
+      }
 
       this@animateEnterExitAccessory.renderInSharedTransitionScopeOverlay()
         .graphicsLayer(
           compositingStrategy = CompositingStrategy.ModulateAlpha,
-          alpha = animatedAlpha
+          alpha = animatedAlpha,
         )
     }
   }
@@ -896,7 +918,7 @@ private fun Modifier.animateEnterExitAccessory(
 @Composable
 private fun Modifier.animateEnterExitTab(
   sharedTransitionScope: SharedTransitionScope,
-  animatedVisibilityScope: AnimatedVisibilityScope
+  animatedVisibilityScope: AnimatedVisibilityScope,
 ): Modifier =
   with(sharedTransitionScope) {
     with(animatedVisibilityScope) {
@@ -914,7 +936,7 @@ private fun Modifier.animateEnterExitTab(
                 1f atFraction enterEndFraction
               }
             }
-          }
+          },
         ) { targetState ->
           when (targetState) {
             EnterExitState.Visible -> 1f
@@ -933,7 +955,7 @@ private fun Modifier.animateEnterExitTab(
                 0f atFraction enterEndFraction
               }
             }
-          }
+          },
         ) { targetState ->
           when (targetState) {
             EnterExitState.Visible -> 0f
@@ -974,7 +996,8 @@ private class FloatingTabBarScopeImpl : FloatingTabBarScope {
     title: @Composable () -> Unit,
     icon: @Composable () -> Unit,
     onClick: () -> Unit,
-    indication: (@Composable () -> Indication)?
+    onLongClick: (() -> Unit)?,
+    indication: (@Composable () -> Indication)?,
   ) {
     tabs.add(
       FloatingTabBarTab(
@@ -982,8 +1005,9 @@ private class FloatingTabBarScopeImpl : FloatingTabBarScope {
         title = title,
         icon = icon,
         onClick = onClick,
-        indication = indication
-      )
+        onLongClick = onLongClick,
+        indication = indication,
+      ),
     )
   }
 
@@ -991,7 +1015,8 @@ private class FloatingTabBarScopeImpl : FloatingTabBarScope {
     key: Any,
     icon: @Composable () -> Unit,
     onClick: () -> Unit,
-    indication: (@Composable () -> Indication)?
+    onLongClick: (() -> Unit)?,
+    indication: (@Composable () -> Indication)?,
   ) {
     standaloneTab =
       FloatingTabBarTab(
@@ -999,7 +1024,8 @@ private class FloatingTabBarScopeImpl : FloatingTabBarScope {
         title = {},
         icon = icon,
         onClick = onClick,
-        indication = indication
+        onLongClick = onLongClick,
+        indication = indication,
       )
   }
 }
@@ -1009,7 +1035,8 @@ private data class FloatingTabBarTab(
   val title: @Composable () -> Unit,
   val icon: @Composable () -> Unit,
   val onClick: () -> Unit,
-  val indication: (@Composable () -> Indication)?
+  val onLongClick: (() -> Unit)? = null,
+  val indication: (@Composable () -> Indication)?,
 )
 
 /** Represents the colors used in [FloatingTabBar]. */

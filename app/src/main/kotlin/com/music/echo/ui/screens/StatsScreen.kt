@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -32,12 +33,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.music.innertube.models.WatchEndpoint
 import echo.music.iad1tya.LocalPlayerAwareWindowInsets
 import echo.music.iad1tya.LocalPlayerConnection
 import echo.music.iad1tya.R
+import echo.music.iad1tya.constants.EchoWrappedBannerDismissedKey
 import echo.music.iad1tya.constants.StatPeriod
 import echo.music.iad1tya.extensions.toMediaItem
 import echo.music.iad1tya.models.toMediaMetadata
@@ -57,6 +60,7 @@ import echo.music.iad1tya.ui.menu.SongMenu
 import echo.music.iad1tya.ui.utils.backToMain
 import echo.music.iad1tya.utils.joinByBullet
 import echo.music.iad1tya.utils.makeTimeString
+import echo.music.iad1tya.utils.rememberPreference
 import echo.music.iad1tya.viewmodels.StatsViewModel
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -73,6 +77,8 @@ fun StatsScreen(
   val isPlaying by playerConnection.isEffectivelyPlaying.collectAsState()
   val mediaMetadata by playerConnection.mediaMetadata.collectAsState()
   val context = LocalContext.current
+  val (isWrappedDismissed, onDismissWrapped) =
+    rememberPreference(EchoWrappedBannerDismissedKey, defaultValue = false)
 
   val indexChips by viewModel.indexChips.collectAsState()
   val mostPlayedSongs by viewModel.mostPlayedSongs.collectAsState()
@@ -94,10 +100,13 @@ fun StatsScreen(
   val lazyListState = rememberLazyListState()
   val selectedOption by viewModel.selectedOption.collectAsState()
 
+  val firstEventTimestamp = firstEvent?.event?.timestamp
+
   val weeklyDates =
-    if (currentDate != null && firstEvent != null) {
+    if (currentDate != null && firstEventTimestamp != null) {
+      val minDate = firstEventTimestamp.minusWeeks(1)
       generateSequence(currentDate) { it.minusWeeks(1) }
-        .takeWhile { it.isAfter(firstEvent?.event?.timestamp?.minusWeeks(1)) }
+        .takeWhile { it.isAfter(minDate) }
         .mapIndexed { index, date ->
           val endDate = date.plusWeeks(1).minusDays(1).coerceAtMost(currentDate)
           val formatter = DateTimeFormatter.ofPattern("dd MMM")
@@ -125,14 +134,13 @@ fun StatsScreen(
     }
 
   val monthlyDates =
-    if (currentDate != null && firstEvent != null) {
+    if (currentDate != null && firstEventTimestamp != null) {
+      val minDate = firstEventTimestamp.withDayOfMonth(1)
       generateSequence(currentDate.plusMonths(1).withDayOfMonth(1).minusDays(1)) {
           it.minusMonths(1)
         }
         .takeWhile {
-          it.isAfter(
-            firstEvent?.event?.timestamp?.withDayOfMonth(1),
-          )
+          it.isAfter(minDate)
         }
         .mapIndexed { index, date ->
           val formatter = DateTimeFormatter.ofPattern("MMM")
@@ -151,16 +159,14 @@ fun StatsScreen(
     }
 
   val yearlyDates =
-    if (currentDate != null && firstEvent != null) {
+    if (currentDate != null && firstEventTimestamp != null) {
       generateSequence(
           currentDate.plusYears(1).withDayOfYear(1).minusDays(1),
         ) {
           it.minusYears(1)
         }
         .takeWhile {
-          it.isAfter(
-            firstEvent?.event?.timestamp,
-          )
+          it.isAfter(firstEventTimestamp)
         }
         .mapIndexed { index, date -> Pair(index, "${date.year}") }
         .toList()
@@ -177,8 +183,8 @@ fun StatsScreen(
           .asPaddingValues(),
       modifier =
         Modifier.windowInsetsPadding(
-          LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top)
-        )
+          LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Top),
+        ),
     ) {
       item(key = "choice_chips") {
         ChoiceChipsRow(
@@ -215,6 +221,16 @@ fun StatsScreen(
         )
       }
 
+      if (!isWrappedDismissed) {
+        item(key = "echo_wrapped_banner") {
+          com.music.echo.ui.screens.wrapped.WrappedBannerCard(
+            onClick = { navController.navigate("wrapped") },
+            onDismiss = { onDismissWrapped(true) },
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+          )
+        }
+      }
+
       item(key = "mostPlayedSongs") {
         NavigationTitle(
           title = "${mostPlayedSongsStats.size} ${stringResource(id = R.string.songs)}",
@@ -228,14 +244,15 @@ fun StatsScreen(
             items = mostPlayedSongsStats,
             key = { _, song -> song.id },
           ) { index, song ->
+            val playCount = song.songCountListened ?: 0
             LocalSongsGrid(
               title = "${index + 1}. ${song.title}",
               subtitle =
                 joinByBullet(
                   pluralStringResource(
                     R.plurals.n_time,
-                    song.songCountListened!! !!,
-                    song.songCountListened!! !!,
+                    playCount,
+                    playCount,
                   ),
                   makeTimeString(song.timeListened),
                 ),
@@ -250,22 +267,30 @@ fun StatsScreen(
                       if (song.id == mediaMetadata?.id) {
                         playerConnection.togglePlayPause()
                       } else {
+                        val matchedSong =
+                          mostPlayedSongs.find { it.id == song.id }
+                            ?: mostPlayedSongs.getOrNull(index)
                         playerConnection.playQueue(
                           YouTubeQueue(
                             endpoint = WatchEndpoint(song.id),
-                            preloadItem = mostPlayedSongs[index].toMediaMetadata(),
+                            preloadItem = matchedSong?.toMediaMetadata(),
                           ),
                         )
                       }
                     },
                     onLongClick = {
                       haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                      menuState.show {
-                        SongMenu(
-                          originalSong = mostPlayedSongs[index],
-                          navController = navController,
-                          onDismiss = menuState::dismiss,
-                        )
+                      val matchedSong =
+                        mostPlayedSongs.find { it.id == song.id }
+                          ?: mostPlayedSongs.getOrNull(index)
+                      if (matchedSong != null) {
+                        menuState.show {
+                          SongMenu(
+                            originalSong = matchedSong,
+                            navController = navController,
+                            onDismiss = menuState::dismiss,
+                          )
+                        }
                       }
                     },
                   )
@@ -331,14 +356,15 @@ fun StatsScreen(
               items = mostPlayedAlbums,
               key = { _, album -> album.id },
             ) { index, album ->
+              val playCount = album.songCountListened ?: 0
               LocalAlbumsGrid(
                 title = "${index + 1}. ${album.album.title}",
                 subtitle =
                   joinByBullet(
                     pluralStringResource(
                       R.plurals.n_time,
-                      album.songCountListened!!,
-                      album.songCountListened!!
+                      playCount,
+                      playCount,
                     ),
                     makeTimeString(album.timeListened),
                   ),
@@ -378,10 +404,10 @@ fun StatsScreen(
           playerConnection.playQueue(
             ListQueue(
               title = context.getString(R.string.most_played_songs),
-              items = mostPlayedSongs.map { it.toMediaMetadata().toMediaItem() }.shuffled()
-            )
+              items = mostPlayedSongs.map { it.toMediaMetadata().toMediaItem() }.shuffled(),
+            ),
           )
-        }
+        },
       )
     }
 
@@ -399,13 +425,19 @@ fun StatsScreen(
         }
       },
       actions = {
+        IconButton(onClick = { navController.navigate("wrapped") }) {
+          Icon(
+            painter = painterResource(R.drawable.star),
+            contentDescription = "Echo Wrapped",
+          )
+        }
         IconButton(onClick = { showHistorySheet = true }) {
           Icon(
             painter = painterResource(R.drawable.history),
             contentDescription = null,
           )
         }
-      }
+      },
     )
 
     if (showHistorySheet) {
@@ -434,7 +466,7 @@ fun StatsScreen(
         uniqueSongs = uniqueSongsCount,
         uniqueArtists = uniqueArtistsCount,
         uniqueAlbums = uniqueAlbumsCount,
-        periodLabel = currentPeriodLabel
+        periodLabel = currentPeriodLabel,
       )
     }
   }
