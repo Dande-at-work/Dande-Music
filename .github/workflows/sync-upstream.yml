@@ -57,31 +57,34 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
+          TARGET_REPO: ${{ github.repository }}
         run: |
-          echo "Triggering Android CI release build for $RELEASE_TAG..."
-          gh workflow run android-build.yml --ref main -f release_tag="$RELEASE_TAG"
+          echo "Triggering Android CI release build for $RELEASE_TAG on $TARGET_REPO..."
+          gh workflow run android-build.yml -R "$TARGET_REPO" --ref main -f release_tag="$RELEASE_TAG"
 
       - name: Trigger CI build for synced commit
         if: steps.sync.outputs.status == 'updated' && steps.release.outputs.needs_release != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REPO: ${{ github.repository }}
         run: |
-          echo "Triggering Android CI build for synced commit..."
-          gh workflow run android-build.yml --ref main || true
+          echo "Triggering Android CI build for synced commit on $TARGET_REPO..."
+          gh workflow run android-build.yml -R "$TARGET_REPO" --ref main || true
 
       - name: Report merge conflict via GitHub Issue
         if: steps.sync.outputs.status == 'conflict'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_REPO: ${{ github.repository }}
           UPSTREAM_SHA: ${{ steps.sync.outputs.upstream_sha }}
           LATEST_TAG: ${{ steps.sync.outputs.latest_tag }}
           CONFLICTS: ${{ steps.sync.outputs.conflicts }}
         run: |
           ISSUE_TITLE="Automated upstream sync conflict"
           BODY=$(printf "Automated sync from **EchoMusicApp/Echo-Music** (\`%s\`, latest tag: \`%s\`) hit merge conflicts and was safely aborted so \`main\` remains untouched.\n\n**Conflicting files:**\n%s\n\nPlease resolve locally using:\n\`\`\`bash\ngit remote add upstream https://github.com/EchoMusicApp/Echo-Music.git\ngit fetch upstream main\ngit config merge.ours.driver true\ngit merge upstream/main\npython3 scripts/apply_dande_branding.py\n\`\`\`\n" "$UPSTREAM_SHA" "${LATEST_TAG:-none}" "$(echo "$CONFLICTS" | tr ',' '\n' | sed 's/^/- `/;s/$/`/')")
-          EXISTING=$(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
+          EXISTING=$(gh issue list -R "$TARGET_REPO" --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
           if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --body "$BODY"
+            gh issue comment "$EXISTING" -R "$TARGET_REPO" --body "$BODY"
           else
-            gh issue create --title "$ISSUE_TITLE" --body "$BODY"
+            gh issue create -R "$TARGET_REPO" --title "$ISSUE_TITLE" --body "$BODY"
           fi

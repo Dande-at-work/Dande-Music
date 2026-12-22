@@ -124,15 +124,16 @@ jobs:
       if: ${{ inputs.release_tag != '' && steps.signing.outputs.available != 'true' }}
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TARGET_REPO: ${{ github.repository }}
         RELEASE_TAG: ${{ inputs.release_tag }}
       run: |
         ISSUE_TITLE="Action needed: add Android signing secrets to enable auto-releases"
         BODY=$(printf "A new upstream Echo Music release (**\`%s\`**) is ready, and Dande Music safely **skipped publishing an auto-release** because Android signing secrets are not configured yet.\n\nPublishing a debug-signed APK would fail to install over users' existing Dande Music app (\"package conflicts with an existing package\").\n\nPlease add these 4 repository secrets under **Settings → Secrets and variables → Actions**:\n- \`KEYSTORE_BASE64\`\n- \`KEY_ALIAS\`\n- \`KEY_PASSWORD\`\n- \`STORE_PASSWORD\`\n\nOnce added, the next sync (or a manual run of **Android CI** with \`release_tag=%s\`) will automatically build, sign, and publish the release for in-app updates.\n" "$RELEASE_TAG" "$RELEASE_TAG")
-        EXISTING=$(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
+        EXISTING=$(gh issue list -R "$TARGET_REPO" --state open --search "\"$ISSUE_TITLE\" in:title" --json number --jq '.[0].number // empty')
         if [ -n "$EXISTING" ]; then
-          gh issue comment "$EXISTING" --body "$BODY"
+          gh issue comment "$EXISTING" -R "$TARGET_REPO" --body "$BODY"
         else
-          gh issue create --title "$ISSUE_TITLE" --body "$BODY"
+          gh issue create -R "$TARGET_REPO" --title "$ISSUE_TITLE" --body "$BODY"
         fi
         echo "::warning::Signing secrets missing — release $RELEASE_TAG was NOT published to avoid breaking user updates."
 
@@ -140,9 +141,10 @@ jobs:
       if: ${{ inputs.release_tag != '' && steps.signing.outputs.available == 'true' }}
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TARGET_REPO: ${{ github.repository }}
         RELEASE_TAG: ${{ inputs.release_tag }}
       run: |
-        if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+        if gh release view "$RELEASE_TAG" -R "$TARGET_REPO" >/dev/null 2>&1; then
           echo "Release $RELEASE_TAG already exists — skipping duplicate publish."
           exit 0
         fi
@@ -171,9 +173,10 @@ jobs:
         gh release create "$RELEASE_TAG" \
           build/release/Dande.Music.apk \
           build/release/changelog.json \
+          -R "$TARGET_REPO" \
           --target main \
           --title "Dande Music $RELEASE_TAG" \
           --notes-file build/release/release_notes.md \
           --latest
 
-        gh release view "$RELEASE_TAG" --json tagName,url,assets
+        gh release view "$RELEASE_TAG" -R "$TARGET_REPO" --json tagName,url,assets
