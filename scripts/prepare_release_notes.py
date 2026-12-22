@@ -65,63 +65,135 @@ def sanitize_branding(text: str) -> str:
     text = text.replace("EchoMusicApp/Echo-Music", DANDE_REPO)
     text = text.replace("Echo Music", "Dande Music")
     text = text.replace("echo music", "Dande Music")
+    text = text.replace("Echo Adaptive Player", "Dande Adaptive Player")
     text = text.replace("https://echomusic.fun", f"https://github.com/{DANDE_REPO}/releases/latest")
     return text
 
 
-def parse_markdown_to_changelog(version: str, body: str) -> dict:
-    clean_version = version.lstrip("vVbB")
-    sanitized = sanitize_branding(body or "").strip()
+_ALLOWED_TOP_SECTIONS = {
+    "new features": "New Features",
+    "features": "New Features",
+    "bug fixes": "Bug Fixes",
+    "bugfixes": "Bug Fixes",
+    "fixes": "Bug Fixes",
+}
 
-    description_lines: list[str] = []
-    sections: list[dict] = []
-    current_title: str | None = None
+
+def _strip_pr_and_author_refs(text: str) -> str:
+    # Remove inline PR references like " (#1100)" or " (#1033, #1075, #1093)"
+    text = re.sub(r"\s*\(#\d+(?:\s*,\s*#\d+)*\)", "", text)
+    # Remove trailing "by @username" attributions
+    text = re.sub(r"\s+by\s+@[\w-]+", "", text, flags=re.IGNORECASE)
+    # Remove standalone "in <url>" PR links
+    text = re.sub(r"\s+in\s+https://github\.com/\S+", "", text)
+    return text.strip()
+
+
+def filter_release_sections(body: str) -> list[tuple[str, list[tuple[str | None, list[str]]]]]:
+    """Extract only New Features and Bug Fixes sections (with optional ### subheadings)."""
+    sanitized = sanitize_branding(body or "").strip()
+    ordered: dict[str, list[tuple[str | None, list[str]]]] = {}
+    current_top: str | None = None
+    current_sub: str | None = None
     current_items: list[str] = []
+
+    def flush_sub() -> None:
+        nonlocal current_items
+        if current_top and current_items:
+            ordered.setdefault(current_top, []).append((current_sub, current_items))
+        current_items = []
 
     for raw_line in sanitized.splitlines():
         line = raw_line.strip()
         if not line:
             continue
-        # Drop image markdown lines from changelog items
-        if re.match(r"^!\[.*?\]\(.*?\)$", line):
+        # Drop HTML tags (e.g., <img> banners) and markdown images
+        if re.match(r"^<img\b", line, flags=re.IGNORECASE) or re.match(r"^!\[.*?\]\(.*?\)$", line):
             continue
-        heading = re.match(r"^#{1,4}\s+(.*)$", line)
-        if heading:
-            if current_title and current_items:
-                sections.append({"title": current_title, "items": current_items})
-            current_title = heading.group(1).strip().strip("*")
-            current_items = []
+        # Drop horizontal rules and footer lines
+        if re.match(r"^---+$", line):
+            flush_sub()
+            current_top = None
+            current_sub = None
             continue
-        bullet = re.match(r"^[-*•]\s+(.*)$", line)
-        if bullet:
-            item = bullet.group(1).strip()
-            if current_title is None:
-                current_title = "What's New"
-            current_items.append(item)
-            continue
-        if current_title is None:
-            description_lines.append(line)
-        else:
-            current_items.append(line)
 
-    if current_title and current_items:
-        sections.append({"title": current_title, "items": current_items})
+        h2 = re.match(r"^#{1,2}\s+(.*)$", line)
+        if h2:
+            flush_sub()
+            heading_key = h2.group(1).strip().strip("*").lower()
+            current_top = _ALLOWED_TOP_SECTIONS.get(heading_key)
+            current_sub = None
+            continue
+
+        h3 = re.match(r"^#{3,4}\s+(.*)$", line)
+        if h3:
+            if current_top:
+                flush_sub()
+                current_sub = h3.group(1).strip().strip("*")
+            continue
+
+        if not current_top:
+            continue
+
+        bullet = re.match(r"^[-*•]\s+(.*)$", line)
+        item = _strip_pr_and_author_refs(bullet.group(1) if bullet else line)
+        # Skip any stray contributor mention line
+        if re.search(r"(^|[\s(])@[\w-]+", item):
+            continue
+        if item:
+            current_items.append(item)
+
+    flush_sub()
+    return [(title, subs) for title, subs in ordered.items() if subs]
+
+
+def build_clean_release_markdown(tag: str, body: str) -> str:
+    sections = filter_release_sections(body)
+    if not sections:
+        return (
+            f"## New Features\n\n"
+            f"- Updated Dande Music to `{tag}`.\n"
+        )
+
+    parts: list[str] = []
+    for top_title, subs in sections:
+        parts.append(f"## {top_title}")
+        for sub_title, items in subs:
+            if sub_title:
+                parts.append(f"\n### {sub_title}")
+            for item in items:
+                parts.append(f"- {item}")
+        parts.append("")
+    return "\n".join(parts).strip() + "\n"
+
+
+def parse_markdown_to_changelog(version: str, body: str) -> dict:
+    clean_version = version.lstrip("vVbB")
+    sections_raw = filter_release_sections(body)
+    sections: list[dict] = []
+
+    for top_title, subs in sections_raw:
+        flat_items: list[str] = []
+        for sub_title, items in subs:
+            if sub_title:
+                for item in items:
+                    flat_items.append(f"{sub_title}: {item}" if not item.startswith("**") else item)
+            else:
+                flat_items.extend(items)
+        if flat_items:
+            sections.append({"title": top_title, "items": flat_items})
 
     if not sections:
         sections.append(
             {
-                "title": "What's New",
-                "items": [f"Synced with the latest Echo Music {version} update, keeping all Dande Music features and branding."],
+                "title": "New Features",
+                "items": [f"Updated Dande Music to {version}."],
             }
         )
 
-    description = " ".join(description_lines).strip()
-    if not description:
-        description = f"Dande Music {version} — synced automatically with Echo Music {version}."
-
     return {
         "version": clean_version,
-        "description": description,
+        "description": f"New features and bug fixes in Dande Music {version}.",
         "changelog": sections,
     }
 
@@ -192,42 +264,12 @@ def cmd_prepare(tag: str, notes_out: Path, changelog_out: Path, token: str | Non
         raise RuntimeError("Invalid GitHub release payload")
 
     body = str(release.get("body") or "").strip()
-    sanitized_body = sanitize_branding(body)
-
-    if not sanitized_body:
-        sanitized_body = (
-            f"## Dande Music {tag}\n\n"
-            f"- Synced automatically with upstream Echo Music `{tag}`.\n"
-            "- Preserves all Dande Music logos, branding, and custom features.\n"
-        )
-    else:
-        sanitized_body = (
-            f"{sanitized_body}\n\n---\n"
-            f"_Automatically synced and built for **Dande Music** from upstream release `{tag}`._\n"
-        )
+    clean_markdown = build_clean_release_markdown(tag, body)
 
     notes_out.parent.mkdir(parents=True, exist_ok=True)
-    notes_out.write_text(sanitized_body, encoding="utf-8")
+    notes_out.write_text(clean_markdown, encoding="utf-8")
 
-    # Prefer upstream changelog.json if present and valid, else generate from markdown body
-    changelog_data = None
-    for asset in release.get("assets", []):
-        if isinstance(asset, dict) and asset.get("name") == "changelog.json":
-            url = asset.get("browser_download_url")
-            if url:
-                try:
-                    raw = fetch_text(url, token)
-                    parsed = json.loads(sanitize_branding(raw))
-                    if isinstance(parsed, dict) and "changelog" in parsed:
-                        parsed["version"] = tag.lstrip("vVbB")
-                        changelog_data = parsed
-                except Exception as exc:
-                    print(f"Warning: could not reuse upstream changelog.json: {exc}", file=sys.stderr)
-            break
-
-    if changelog_data is None:
-        changelog_data = parse_markdown_to_changelog(tag, body)
-
+    changelog_data = parse_markdown_to_changelog(tag, body)
     changelog_out.parent.mkdir(parents=True, exist_ok=True)
     changelog_out.write_text(json.dumps(changelog_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Prepared {notes_out} and {changelog_out} for {tag}")
