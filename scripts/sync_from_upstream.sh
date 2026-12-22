@@ -14,11 +14,12 @@ else
 fi
 
 echo "Fetching upstream ($UPSTREAM_URL $UPSTREAM_BRANCH)..."
-git fetch upstream "$UPSTREAM_BRANCH" --tags
+git fetch upstream "$UPSTREAM_BRANCH" --no-tags
 
 LOCAL_SHA=$(git rev-parse HEAD)
 UPSTREAM_SHA=$(git rev-parse "upstream/$UPSTREAM_BRANCH")
-LATEST_TAG=$(git describe --tags --abbrev=0 "upstream/$UPSTREAM_BRANCH" 2>/dev/null || echo "")
+LATEST_TAG=$(git ls-remote --tags --refs "$UPSTREAM_URL" 'refs/tags/v*' \
+  | awk -F/ '{print $NF}' | sort -V | tail -n 1 || echo "")
 
 if git merge-base --is-ancestor "$UPSTREAM_SHA" "$LOCAL_SHA"; then
   echo "Already up to date with upstream ($UPSTREAM_SHA)."
