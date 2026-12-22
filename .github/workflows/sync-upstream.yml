@@ -36,15 +36,36 @@ jobs:
       - name: Run upstream sync
         id: sync
         run: |
-          chmod +x scripts/sync_from_upstream.sh scripts/apply_dande_branding.py
+          chmod +x scripts/sync_from_upstream.sh scripts/apply_dande_branding.py scripts/prepare_release_notes.py
           ./scripts/sync_from_upstream.sh
 
-      - name: Push synced changes and trigger build
+      - name: Push synced changes
         if: steps.sync.outputs.status == 'updated'
+        run: |
+          git push origin main
+
+      - name: Check for new stable upstream release
+        id: release
+        if: steps.sync.outputs.status != 'conflict'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git push origin main
+          python3 scripts/prepare_release_notes.py check
+
+      - name: Build and publish new Dande Music release
+        if: steps.sync.outputs.status != 'conflict' && steps.release.outputs.needs_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.release.outputs.release_tag }}
+        run: |
+          echo "Triggering Android CI release build for $RELEASE_TAG..."
+          gh workflow run android-build.yml --ref main -f release_tag="$RELEASE_TAG"
+
+      - name: Trigger CI build for synced commit
+        if: steps.sync.outputs.status == 'updated' && steps.release.outputs.needs_release != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           echo "Triggering Android CI build for synced commit..."
           gh workflow run android-build.yml --ref main || true
 
