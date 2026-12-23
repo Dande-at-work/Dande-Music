@@ -959,6 +959,42 @@ a {
   margin-top: auto;
 }
 
+/* Spotify Import Panel */
+.spotify-panel {
+  background: linear-gradient(135deg, rgba(29, 185, 84, 0.14), rgba(20, 23, 31, 0.9) 55%);
+  border-color: rgba(29, 185, 84, 0.3);
+  margin-bottom: 24px;
+}
+
+.spotify-panel .eyebrow {
+  color: #4ade80;
+}
+
+.spotify-extra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.np-audio-mode {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.np-audio-mode.fallback {
+  color: var(--accent-hover);
+  background: var(--accent-soft);
+}
+
 /* Library */
 .library-actions {
   display: flex;

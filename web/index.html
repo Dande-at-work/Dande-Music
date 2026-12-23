@@ -22,7 +22,10 @@
   <!-- Subtle ambient mesh backdrop -->
   <div class="ambient-bg" id="ambientBg" aria-hidden="true"></div>
 
-  <!-- Hidden / inline YouTube IFrame audio engine -->
+  <!-- Persistent HTML5 audio engine for true iOS background & lock-screen playback -->
+  <audio id="bgAudio" playsinline preload="auto" webkit-playsinline></audio>
+
+  <!-- Hidden YouTube IFrame fallback player -->
   <div class="yt-engine" id="ytEngine" aria-hidden="true">
     <div id="ytPlayer"></div>
   </div>
@@ -119,6 +122,17 @@
             <button class="text-btn" id="clearRecentBtn" type="button">Clear</button>
           </div>
           <div class="card-grid" id="recentGrid"></div>
+        </section>
+
+        <section class="section-block" id="recsSection">
+          <div class="section-head">
+            <div>
+              <h2>Recommended for You</h2>
+              <p class="muted" id="recsSubtitle">Import a Spotify playlist or like songs to personalize picks.</p>
+            </div>
+            <button class="text-btn" id="refreshRecsBtn" type="button">Refresh</button>
+          </div>
+          <div class="track-list" id="recsList"></div>
         </section>
 
         <section class="section-block">
@@ -281,6 +295,27 @@
           </label>
         </div>
 
+        <div class="panel spotify-panel">
+          <div class="spotify-head">
+            <div>
+              <span class="eyebrow">Spotify Sync</span>
+              <h2>Import from Spotify</h2>
+              <p class="muted">Paste any public Spotify playlist, album, or track link — no login needed. Your recommendations update automatically.</p>
+            </div>
+          </div>
+          <form class="join-form" id="spotifyImportForm">
+            <input type="url" id="spotifyUrlInput" class="text-input" placeholder="https://open.spotify.com/playlist/…" autocomplete="off" />
+            <button type="submit" class="btn btn-primary" id="spotifyImportBtn">Import</button>
+          </form>
+          <div class="spotify-extra">
+            <label class="text-btn file-btn">
+              Import CSV / TXT list
+              <input type="file" id="spotifyCsvInput" accept=".csv,.txt,text/csv,text/plain" hidden />
+            </label>
+            <span class="muted" id="spotifyImportStatus"></span>
+          </div>
+        </div>
+
         <section class="section-block">
           <div class="section-head">
             <h2>Liked Songs (<span id="likedCount">0</span>)</h2>
@@ -351,6 +386,7 @@
         <button type="button" class="icon-btn" id="closeNowPlayingBtn" aria-label="Close player">⌄</button>
         <div class="np-header-center">
           <span class="eyebrow" id="npRoomTag">Now Playing</span>
+          <div class="np-audio-mode" id="npAudioMode" hidden></div>
         </div>
         <button type="button" class="icon-btn" id="npAddToPlaylistBtn" aria-label="Add to playlist">＋</button>
       </header>
