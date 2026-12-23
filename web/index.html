@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Dande Music — Stream &amp; Listen Together on iPhone &amp; Android</title>
+  <meta name="description" content="Dande Music web app for iPhone, Android, and desktop. Stream music, view synced lyrics, manage playlists, and listen together in real-time cross-platform rooms." />
+  <meta name="theme-color" content="#0b0d11" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Dande Music" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Subtle ambient mesh backdrop -->
+  <div class="ambient-bg" id="ambientBg" aria-hidden="true"></div>
+
+  <!-- Hidden / inline YouTube IFrame audio engine -->
+  <div class="yt-engine" id="ytEngine" aria-hidden="true">
+    <div id="ytPlayer"></div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <img src="icons/icon-192.png" alt="Dande Music logo" class="brand-logo" />
+        <div class="brand-text">
+          <span class="brand-name">Dande Music</span>
+          <span class="brand-sub">iOS · Android · Web</span>
+        </div>
+      </div>
+
+      <nav class="side-nav">
+        <button class="nav-btn active" data-tab="home" id="sideNavHome">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
+          <span>Home</span>
+        </button>
+        <button class="nav-btn" data-tab="search" id="sideNavSearch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span>Search</span>
+        </button>
+        <button class="nav-btn" data-tab="rooms" id="sideNavRooms">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Listen Together</span>
+          <span class="nav-dot" id="sideRoomDot" hidden></span>
+        </button>
+        <button class="nav-btn" data-tab="library" id="sideNavLibrary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
+          <span>Library</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a class="android-link" href="https://github.com/Dande-at-work/Dande-Music/releases/latest" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          <span>Get Android APK</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="main-content" id="mainContent">
+      <!-- Mobile Header -->
+      <header class="mobile-header">
+        <div class="brand-compact">
+          <img src="icons/icon-192.png" alt="Dande Music logo" class="brand-logo-sm" />
+          <span class="brand-name-sm">Dande Music</span>
+        </div>
+        <button class="header-room-pill" id="headerRoomBtn" type="button">
+          <span class="status-indicator" id="headerRoomDot"></span>
+          <span id="headerRoomLabel">Listen Together</span>
+        </button>
+      </header>
+
+      <!-- iOS Install Hint Banner -->
+      <div class="ios-install-banner" id="iosInstallBanner" hidden>
+        <div class="ios-install-copy">
+          <strong>Install on iPhone</strong>
+          <span>Tap <b>Share</b> then <b>Add to Home Screen</b> for the full-screen app experience.</span>
+        </div>
+        <button class="icon-btn-subtle" id="dismissIosBanner" aria-label="Dismiss install hint">✕</button>
+      </div>
+
+      <!-- TAB: HOME -->
+      <section class="view active" id="view-home" aria-label="Home">
+        <div class="view-header">
+          <h1 class="greeting" id="greetingText">Welcome to Dande Music</h1>
+          <p class="subtitle">Stream freely on iPhone, Android &amp; web. Listen together in real time.</p>
+        </div>
+
+        <div class="home-room-cta">
+          <div class="home-room-copy">
+            <span class="eyebrow">Cross-Platform Sync</span>
+            <h2>Listen Together</h2>
+            <p>Create a room or join with a 6-character code — works seamlessly between <strong>iPhone</strong> and <strong>Android Dande Music</strong>.</p>
+          </div>
+          <div class="home-room-actions">
+            <button class="btn btn-primary" id="homeCreateRoomBtn" type="button">Create Room</button>
+            <button class="btn btn-secondary" id="homeJoinRoomBtn" type="button">Join by Code</button>
+          </div>
+        </div>
+
+        <div class="quick-search-bar" id="homeQuickSearch">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <span>Search songs, artists, or paste a YouTube link…</span>
+        </div>
+
+        <section class="section-block" id="recentSection" hidden>
+          <div class="section-head">
+            <h2>Recently Played</h2>
+            <button class="text-btn" id="clearRecentBtn" type="button">Clear</button>
+          </div>
+          <div class="card-grid" id="recentGrid"></div>
+        </section>
+
+        <section class="section-block">
+          <div class="section-head">
+            <h2>Quick Picks</h2>
+            <button class="text-btn" id="shufflePicksBtn" type="button">Shuffle</button>
+          </div>
+          <div class="track-list" id="quickPicksList"></div>
+        </section>
+      </section>
+
+      <!-- TAB: SEARCH -->
+      <section class="view" id="view-search" aria-label="Search">
+        <div class="view-header">
+          <h1>Search</h1>
+          <p class="subtitle">Find any song, artist, or paste a YouTube / YouTube Music link.</p>
+        </div>
+
+        <form class="search-form" id="searchForm">
+          <div class="search-input-wrap">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="searchInput" placeholder="Search songs, artists, or paste YouTube URL…" autocomplete="off" />
+            <button type="button" class="clear-search-btn" id="clearSearchBtn" hidden aria-label="Clear search">✕</button>
+          </div>
+          <button type="submit" class="btn btn-primary" id="searchSubmitBtn">Search</button>
+        </form>
+
+        <div class="chip-row" id="moodChips">
+          <button type="button" class="chip" data-query="trending hindi songs">Hindi Hits</button>
+          <button type="button" class="chip" data-query="trending english pop songs">Global Pop</button>
+          <button type="button" class="chip" data-query="lofi chill beats">Lo-fi Chill</button>
+          <button type="button" class="chip" data-query="punjabi hits 2026">Punjabi</button>
+          <button type="button" class="chip" data-query="telugu hit songs">Telugu</button>
+          <button type="button" class="chip" data-query="workout motivation music">Workout</button>
+        </div>
+
+        <div class="search-status" id="searchStatus"></div>
+        <div class="track-list" id="searchResults"></div>
+      </section>
+
+      <!-- TAB: LISTEN TOGETHER -->
+      <section class="view" id="view-rooms" aria-label="Listen Together">
+        <div class="view-header">
+          <h1>Listen Together</h1>
+          <p class="subtitle">Real-time rooms shared between iPhone (Web App) and Android (Dande Music APK).</p>
+        </div>
+
+        <!-- Lobby State (not in a room) -->
+        <div class="room-lobby" id="roomLobby">
+          <div class="panel">
+            <label class="field-label" for="roomUsername">Your Display Name</label>
+            <input type="text" id="roomUsername" class="text-input" maxlength="24" placeholder="e.g. Aryan" />
+
+            <label class="field-label" for="roomServerSelect">Sync Server</label>
+            <select id="roomServerSelect" class="text-input">
+              <option value="wss://metroserverx.meowery.eu/ws">Metrolist Server — Poland (Default Android Sync)</option>
+              <option value="wss://devilmi-vivi-music-listen-together.hf.space">Hugging Face Sync — Global</option>
+              <option value="custom">Custom WebSocket Server…</option>
+            </select>
+            <input type="url" id="customServerInput" class="text-input" placeholder="wss://your-server.example/ws" hidden />
+
+            <div class="lobby-actions">
+              <button type="button" class="btn btn-primary btn-lg" id="createRoomBtn">Create New Room</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>Join an Existing Room</h2>
+            <p class="muted">Ask your friend on Android or iPhone for their 6-character room code.</p>
+            <form class="join-form" id="joinRoomForm">
+              <input type="text" id="joinCodeInput" class="text-input code-input" maxlength="10" placeholder="ROOM CODE" autocapitalize="characters" autocomplete="off" />
+              <button type="submit" class="btn btn-primary" id="joinRoomBtn">Join</button>
+            </form>
+          </div>
+
+          <div class="room-alert" id="roomLobbyStatus" hidden></div>
+
+          <div class="compat-note">
+            <strong>How to join from Android Dande Music:</strong>
+            Open Dande Music on Android → <b>Listen Together</b> → enter the exact same <b>Room Code</b> shown after creating a room here. Both phones stay synced on play, pause, seek, and song changes.
+          </div>
+        </div>
+
+        <!-- Active Room State -->
+        <div class="room-active" id="roomActive" hidden>
+          <div class="panel room-hero-bar">
+            <div>
+              <span class="eyebrow" id="roomRoleBadge">Guest</span>
+              <div class="room-code-display">
+                <span id="activeRoomCode">------</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="copyRoomCodeBtn">Copy Code</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="copyRoomLinkBtn">Copy Link</button>
+              </div>
+              <p class="muted" id="roomSyncState">Connected · Synced with room</p>
+            </div>
+            <div class="room-top-buttons">
+              <button type="button" class="btn btn-secondary btn-sm" id="requestSyncBtn">Resync</button>
+              <button type="button" class="btn btn-danger btn-sm" id="leaveRoomBtn">Leave</button>
+            </div>
+          </div>
+
+          <!-- Incoming join requests (host only) -->
+          <div class="panel" id="joinRequestsPanel" hidden>
+            <h2>Join Requests</h2>
+            <div id="joinRequestsList" class="request-list"></div>
+          </div>
+
+          <!-- Incoming song suggestions (host only) -->
+          <div class="panel" id="suggestionsPanel" hidden>
+            <h2>Song Suggestions</h2>
+            <div id="suggestionsList" class="request-list"></div>
+          </div>
+
+          <div class="room-grid">
+            <!-- Left: Members + Controls -->
+            <div class="panel">
+              <div class="section-head">
+                <h2>Members (<span id="roomMemberCount">0</span>)</h2>
+                <label class="toggle-wrap" id="participantControlWrap" hidden>
+                  <input type="checkbox" id="participantControlToggle" />
+                  <span>Allow guests to control</span>
+                </label>
+              </div>
+              <ul class="member-list" id="roomMemberList"></ul>
+
+              <div class="divider"></div>
+              <button type="button" class="btn btn-secondary btn-full" id="roomSearchTrackBtn">
+                + Pick or Suggest a Song
+              </button>
+            </div>
+
+            <!-- Right: Live Room Chat -->
+            <div class="panel chat-panel">
+              <h2>Room Chat</h2>
+              <div class="chat-messages" id="chatMessages">
+                <div class="chat-empty">Say hi to everyone in the room!</div>
+              </div>
+              <form class="chat-form" id="chatForm">
+                <input type="text" id="chatInput" class="text-input" maxlength="280" placeholder="Send a message…" autocomplete="off" />
+                <button type="submit" class="btn btn-primary">Send</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: LIBRARY -->
+      <section class="view" id="view-library" aria-label="Library">
+        <div class="view-header">
+          <h1>Library</h1>
+          <p class="subtitle">Your liked songs, playlists, and local backup saved on this device.</p>
+        </div>
+
+        <div class="library-actions">
+          <button type="button" class="btn btn-primary" id="newPlaylistBtn">+ New Playlist</button>
+          <button type="button" class="btn btn-secondary" id="exportBackupBtn">Export Backup</button>
+          <label class="btn btn-secondary file-btn">
+            Import Backup
+            <input type="file" id="importBackupInput" accept="application/json,.json" hidden />
+          </label>
+        </div>
+
+        <section class="section-block">
+          <div class="section-head">
+            <h2>Liked Songs (<span id="likedCount">0</span>)</h2>
+            <button class="text-btn" id="playAllLikedBtn" type="button">Play All</button>
+          </div>
+          <div class="track-list" id="likedList"></div>
+        </section>
+
+        <section class="section-block">
+          <div class="section-head">
+            <h2>Playlists</h2>
+          </div>
+          <div class="card-grid" id="playlistsGrid"></div>
+        </section>
+      </section>
+
+      <footer class="app-footer">
+        <span>Dande Music Web App · Free for iPhone, Android &amp; Desktop</span>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Persistent Mini Player -->
+  <div class="mini-player" id="miniPlayer" hidden>
+    <div class="mini-progress-track">
+      <div class="mini-progress-fill" id="miniProgressFill"></div>
+    </div>
+    <button type="button" class="mini-info" id="openNowPlayingBtn">
+      <img id="miniArt" src="icons/icon-192.png" alt="Album art" class="mini-art" />
+      <div class="mini-text">
+        <div class="mini-title" id="miniTitle">Not playing</div>
+        <div class="mini-artist" id="miniArtist">Select a song</div>
+      </div>
+    </button>
+    <div class="mini-controls">
+      <button type="button" class="icon-btn" id="miniLikeBtn" aria-label="Like song">♡</button>
+      <button type="button" class="icon-btn play-btn-sm" id="miniPlayBtn" aria-label="Play or pause">▶</button>
+      <button type="button" class="icon-btn" id="miniNextBtn" aria-label="Next song">⏭</button>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav class="bottom-nav" aria-label="Mobile navigation">
+    <button class="bnav-btn active" data-tab="home" id="bnavHome" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
+      <span>Home</span>
+    </button>
+    <button class="bnav-btn" data-tab="search" id="bnavSearch" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span>Search</span>
+    </button>
+    <button class="bnav-btn" data-tab="rooms" id="bnavRooms" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>Rooms</span>
+      <span class="nav-dot" id="bnavRoomDot" hidden></span>
+    </button>
+    <button class="bnav-btn" data-tab="library" id="bnavLibrary" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
+      <span>Library</span>
+    </button>
+  </nav>
+
+  <!-- Full-Screen Now Playing Sheet -->
+  <div class="now-playing-sheet" id="nowPlayingSheet" hidden role="dialog" aria-modal="true" aria-label="Now Playing">
+    <div class="np-backdrop" id="npBackdrop"></div>
+    <div class="np-inner">
+      <header class="np-header">
+        <button type="button" class="icon-btn" id="closeNowPlayingBtn" aria-label="Close player">⌄</button>
+        <div class="np-header-center">
+          <span class="eyebrow" id="npRoomTag">Now Playing</span>
+        </div>
+        <button type="button" class="icon-btn" id="npAddToPlaylistBtn" aria-label="Add to playlist">＋</button>
+      </header>
+
+      <div class="np-tabs">
+        <button type="button" class="np-tab active" data-np="player">Player</button>
+        <button type="button" class="np-tab" data-np="lyrics">Lyrics</button>
+        <button type="button" class="np-tab" data-np="queue">Queue</button>
+      </div>
+
+      <!-- NP: Player -->
+      <div class="np-pane active" id="npPanePlayer">
+        <div class="np-art-wrap">
+          <img id="npArt" src="icons/icon-512.png" alt="Now playing artwork" class="np-art" />
+        </div>
+        <div class="np-meta-row">
+          <div class="np-meta">
+            <div class="np-title" id="npTitle">Not playing</div>
+            <div class="np-artist" id="npArtist">Select a song to start</div>
+          </div>
+          <button type="button" class="icon-btn np-like-btn" id="npLikeBtn" aria-label="Like song">♡</button>
+        </div>
+
+        <div class="np-seek">
+          <input type="range" id="seekBar" min="0" max="100" value="0" aria-label="Seek position" />
+          <div class="np-times">
+            <span id="currentTime">0:00</span>
+            <span id="totalTime">0:00</span>
+          </div>
+        </div>
+
+        <div class="np-controls">
+          <button type="button" class="icon-btn" id="shuffleBtn" aria-label="Toggle shuffle">🔀</button>
+          <button type="button" class="icon-btn np-skip" id="prevBtn" aria-label="Previous song">⏮</button>
+          <button type="button" class="np-play-main" id="playBtn" aria-label="Play or pause">▶</button>
+          <button type="button" class="icon-btn np-skip" id="nextBtn" aria-label="Next song">⏭</button>
+          <button type="button" class="icon-btn" id="repeatBtn" aria-label="Toggle repeat">🔁</button>
+        </div>
+      </div>
+
+      <!-- NP: Lyrics -->
+      <div class="np-pane" id="npPaneLyrics">
+        <div class="lyrics-container" id="lyricsContainer">
+          <p class="lyrics-empty">Play a song to load synced lyrics from LRCLIB.</p>
+        </div>
+      </div>
+
+      <!-- NP: Queue -->
+      <div class="np-pane" id="npPaneQueue">
+        <div class="section-head">
+          <h2>Up Next</h2>
+          <button type="button" class="text-btn" id="clearQueueBtn">Clear Queue</button>
+        </div>
+        <div class="track-list" id="queueList"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script src="app.js"></script>
+</body>
+</html>
