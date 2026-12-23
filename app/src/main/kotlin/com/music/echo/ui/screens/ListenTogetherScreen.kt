@@ -303,11 +303,14 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
 
         item {
           val latestMessage = chatMessages.lastOrNull()
+          val isNothing = MaterialTheme.isNothingTheme
+          val nothingTokens = MaterialTheme.nothing
           Surface(
             onClick = { navController.navigate("listen_together/chat") },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 16.dp),
+            color = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.secondaryContainer,
+            border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
           ) {
             Row(
               modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -316,7 +319,7 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
               Icon(
                 painter = painterResource(R.drawable.chat_msg),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                tint = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(24.dp),
               )
               Spacer(Modifier.width(14.dp))
@@ -325,7 +328,7 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
                   text = "Room Chat",
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.SemiBold,
-                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                  color = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
                   text =
@@ -335,19 +338,24 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
                       "Tap to chat with everyone in the room"
                     },
                   style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                  color =
+                    if (isNothing) {
+                      nothingTokens.textSecondary
+                    } else {
+                      MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                    },
                   maxLines = 1,
                 )
               }
               if (chatMessages.isNotEmpty()) {
                 Surface(
-                  shape = RoundedCornerShape(12.dp),
-                  color = MaterialTheme.colorScheme.primary,
+                  shape = RoundedCornerShape(if (isNothing) nothingTokens.pillRadius else 12.dp),
+                  color = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary,
                 ) {
                   Text(
                     text = chatMessages.size.toString(),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimary,
+                    color = if (isNothing) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onPrimary,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                   )

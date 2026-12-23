@@ -4,8 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import echo.music.iad1tya.ui.theme.isNothingTheme
+import echo.music.iad1tya.ui.theme.nothing
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -64,7 +67,12 @@ fun CommentTogetherScreen(navController: NavController) {
     }
   }
 
+  val isNothing = MaterialTheme.isNothingTheme
+  val nothingTokens = MaterialTheme.nothing
+  val bgColor = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.surface
+
   Scaffold(
+    containerColor = bgColor,
     topBar = {
       TopAppBar(
         title = {
@@ -78,7 +86,7 @@ fun CommentTogetherScreen(navController: NavController) {
               Text(
                 text = "Room: $code",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (isNothing) nothingTokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           }
@@ -90,8 +98,9 @@ fun CommentTogetherScreen(navController: NavController) {
         },
         colors =
           TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            containerColor = bgColor,
+            titleContentColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
+            navigationIconContentColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
           ),
       )
     },
@@ -163,8 +172,7 @@ fun CommentTogetherScreen(navController: NavController) {
     contentWindowInsets = windowInsets,
   ) { padding ->
     Box(
-      modifier =
-        Modifier.fillMaxSize().padding(padding).background(MaterialTheme.colorScheme.surface),
+      modifier = Modifier.fillMaxSize().padding(padding).background(bgColor),
     ) {
       if (messages.isEmpty()) {
         EmptyChatPlaceholder()
@@ -195,29 +203,45 @@ private fun MessageItem(
   isMe: Boolean,
   onReply: (ChatMessagePayload) -> Unit,
 ) {
+  val isNothing = MaterialTheme.isNothingTheme
+  val nothingTokens = MaterialTheme.nothing
   val alignment = if (isMe) Alignment.End else Alignment.Start
   val bubbleColor =
-    if (isMe) MaterialTheme.colorScheme.primaryContainer
-    else MaterialTheme.colorScheme.surfaceVariant
+    if (isNothing) {
+      if (isMe) nothingTokens.surface2 else nothingTokens.surface1
+    } else {
+      if (isMe) MaterialTheme.colorScheme.primaryContainer
+      else MaterialTheme.colorScheme.surfaceVariant
+    }
   val textColor =
-    if (isMe) MaterialTheme.colorScheme.onPrimaryContainer
-    else MaterialTheme.colorScheme.onSurfaceVariant
+    if (isNothing) {
+      nothingTokens.textPrimary
+    } else {
+      if (isMe) MaterialTheme.colorScheme.onPrimaryContainer
+      else MaterialTheme.colorScheme.onSurfaceVariant
+    }
   val replyBgColor =
-    if (isMe) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
-    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+    if (isNothing) {
+      nothingTokens.canvas.copy(alpha = 0.55f)
+    } else {
+      if (isMe) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+      else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+    }
+  val accentColor = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary
 
   Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = alignment) {
     if (!isMe) {
       Text(
         text = message.username,
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.primary,
+        color = accentColor,
         modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
       )
     }
 
     Surface(
       color = bubbleColor,
+      border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
       shape =
         RoundedCornerShape(
           topStart = 16.dp,
@@ -225,7 +249,7 @@ private fun MessageItem(
           bottomStart = if (isMe) 16.dp else 4.dp,
           bottomEnd = if (isMe) 4.dp else 16.dp,
         ),
-      tonalElevation = 2.dp,
+      tonalElevation = if (isNothing) 0.dp else 2.dp,
       modifier =
         Modifier.widthIn(max = 280.dp)
           .combinedClickable(onClick = {}, onLongClick = { onReply(message) }),
@@ -292,9 +316,12 @@ private fun ChatInputArea(
   onSend: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val isNothing = MaterialTheme.isNothingTheme
+  val nothingTokens = MaterialTheme.nothing
   Surface(
-    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-    shape = RoundedCornerShape(28.dp),
+    color = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+    border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
+    shape = RoundedCornerShape(if (isNothing) nothingTokens.pillRadius else 28.dp),
     modifier = modifier.fillMaxWidth(),
   ) {
     Row(
@@ -304,12 +331,20 @@ private fun ChatInputArea(
       OutlinedTextField(
         value = text,
         onValueChange = onTextChange,
-        placeholder = { Text(stringResource(R.string.type_message)) },
+        placeholder = {
+          Text(
+            stringResource(R.string.type_message),
+            color = if (isNothing) nothingTokens.textSecondary else Color.Unspecified,
+          )
+        },
         modifier = Modifier.weight(1f).padding(end = 8.dp),
         colors =
           OutlinedTextFieldDefaults.colors(
             focusedBorderColor = Color.Transparent,
             unfocusedBorderColor = Color.Transparent,
+            focusedTextColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
+            unfocusedTextColor = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
+            cursorColor = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary,
           ),
         maxLines = 4,
         keyboardOptions =
@@ -320,8 +355,8 @@ private fun ChatInputArea(
       FloatingActionButton(
         onClick = onSend,
         shape = CircleShape,
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
+        containerColor = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary,
+        contentColor = if (isNothing) Color.White else MaterialTheme.colorScheme.onPrimary,
         modifier = Modifier.size(48.dp),
         elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp),
       ) {
@@ -337,43 +372,57 @@ private fun ChatInputArea(
 
 @Composable
 private fun EmptyChatPlaceholder() {
+  val isNothing = MaterialTheme.isNothingTheme
+  val nothingTokens = MaterialTheme.nothing
   Column(
     modifier = Modifier.fillMaxSize(),
     verticalArrangement = Arrangement.Center,
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
-    Box(
-      modifier =
-        Modifier.size(120.dp)
-          .clip(CircleShape)
-          .background(
-            Brush.verticalGradient(
-              listOf(
-                MaterialTheme.colorScheme.primaryContainer,
-                MaterialTheme.colorScheme.secondaryContainer,
-              ),
-            ),
-          ),
-      contentAlignment = Alignment.Center,
+    Surface(
+      modifier = Modifier.size(112.dp),
+      shape = CircleShape,
+      color = if (isNothing) nothingTokens.surface1 else Color.Transparent,
+      border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
     ) {
-      Icon(
-        painter = painterResource(R.drawable.chat_msg),
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.size(56.dp),
-      )
+      Box(
+        modifier =
+          Modifier.fillMaxSize()
+            .then(
+              if (isNothing) {
+                Modifier
+              } else {
+                Modifier.background(
+                  Brush.verticalGradient(
+                    listOf(
+                      MaterialTheme.colorScheme.primaryContainer,
+                      MaterialTheme.colorScheme.secondaryContainer,
+                    ),
+                  ),
+                )
+              },
+            ),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          painter = painterResource(R.drawable.chat_msg),
+          contentDescription = null,
+          tint = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+          modifier = Modifier.size(52.dp),
+        )
+      }
     }
     Spacer(modifier = Modifier.height(24.dp))
     Text(
       text = "No messages yet",
       style = MaterialTheme.typography.titleMedium,
       fontWeight = FontWeight.Bold,
-      color = MaterialTheme.colorScheme.onSurface,
+      color = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
     )
     Text(
       text = "Start the conversation!",
       style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      color = if (isNothing) nothingTokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
     )
   }
 }
