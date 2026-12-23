@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dande-music-web-v2';
+const CACHE_NAME = 'dande-music-web-v3';
 const SHELL_ASSETS = [
   './',
   './index.html',

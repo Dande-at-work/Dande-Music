@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Dande Music — Stream &amp; Listen Together on iPhone &amp; Android</title>
-  <meta name="description" content="Dande Music web app for iPhone, Android, and desktop. Stream music, view synced lyrics, manage playlists, and listen together in real-time cross-platform rooms." />
-  <meta name="theme-color" content="#0b0d11" />
+  <title>Dande Music</title>
+  <meta name="description" content="Dande Music for iPhone, Android, and web. Same clean Material You design with background audio, Spotify import, synced lyrics, and cross-platform Listen Together rooms." />
+  <meta name="theme-color" content="#fefefe" id="metaThemeColor" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Dande Music" />
   <meta name="mobile-web-app-capable" content="yes" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
@@ -15,13 +15,10 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Subtle ambient mesh backdrop -->
-  <div class="ambient-bg" id="ambientBg" aria-hidden="true"></div>
-
   <!-- Persistent HTML5 audio engine for true iOS background & lock-screen playback -->
   <audio id="bgAudio" playsinline preload="auto" webkit-playsinline></audio>
 
@@ -31,421 +28,516 @@
   </div>
 
   <div class="app-shell">
-    <!-- Desktop Sidebar -->
-    <aside class="sidebar" aria-label="Primary navigation">
-      <div class="brand">
-        <img src="icons/icon-192.png" alt="Dande Music logo" class="brand-logo" />
-        <div class="brand-text">
-          <span class="brand-name">Dande Music</span>
-          <span class="brand-sub">iOS · Android · Web</span>
-        </div>
-      </div>
-
-      <nav class="side-nav">
-        <button class="nav-btn active" data-tab="home" id="sideNavHome">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
-          <span>Home</span>
-        </button>
-        <button class="nav-btn" data-tab="search" id="sideNavSearch">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <span>Search</span>
-        </button>
-        <button class="nav-btn" data-tab="rooms" id="sideNavRooms">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-          <span>Listen Together</span>
-          <span class="nav-dot" id="sideRoomDot" hidden></span>
-        </button>
-        <button class="nav-btn" data-tab="library" id="sideNavLibrary">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
-          <span>Library</span>
-        </button>
-      </nav>
-
-      <div class="sidebar-footer">
-        <a class="android-link" href="https://github.com/Dande-at-work/Dande-Music/releases/latest" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-          <span>Get Android APK</span>
-        </a>
-      </div>
-    </aside>
-
     <!-- Main Scrollable Viewport -->
     <main class="main-content" id="mainContent">
-      <!-- Mobile Header -->
-      <header class="mobile-header">
-        <div class="brand-compact">
-          <img src="icons/icon-192.png" alt="Dande Music logo" class="brand-logo-sm" />
-          <span class="brand-name-sm">Dande Music</span>
-        </div>
-        <button class="header-room-pill" id="headerRoomBtn" type="button">
-          <span class="status-indicator" id="headerRoomDot"></span>
-          <span id="headerRoomLabel">Listen Together</span>
-        </button>
-      </header>
 
       <!-- iOS Install Hint Banner -->
       <div class="ios-install-banner" id="iosInstallBanner" hidden>
         <div class="ios-install-copy">
-          <strong>Install on iPhone</strong>
-          <span>Tap <b>Share</b> then <b>Add to Home Screen</b> for the full-screen app experience.</span>
+          <strong>Add Dande Music to Home Screen</strong>
+          <span>Tap <b>Share</b> → <b>Add to Home Screen</b> on iPhone.</span>
         </div>
-        <button class="icon-btn-subtle" id="dismissIosBanner" aria-label="Dismiss install hint">✕</button>
+        <button class="icon-btn-subtle" id="dismissIosBanner" aria-label="Dismiss">✕</button>
       </div>
 
-      <!-- TAB: HOME -->
+      <!-- TAB: HOME (matches Screenshots/Home.png) -->
       <section class="view active" id="view-home" aria-label="Home">
-        <div class="view-header">
-          <h1 class="greeting" id="greetingText">Welcome to Dande Music</h1>
-          <p class="subtitle">Stream freely on iPhone, Android &amp; web. Listen together in real time.</p>
+        <header class="app-topbar">
+          <h1 class="topbar-title">Dande Music</h1>
+          <div class="topbar-actions">
+            <button type="button" class="top-icon-btn" id="topHistoryBtn" aria-label="History" title="Recently Played">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+            </button>
+            <button type="button" class="top-icon-btn" id="topChartsBtn" aria-label="Charts" title="Top Charts">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 14 2.5-3 2.5 2 3-4"/></svg>
+            </button>
+            <button type="button" class="top-icon-btn" id="topRoomsBtn" aria-label="Listen Together" title="Listen Together Rooms">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span class="room-live-dot" id="topRoomDot" hidden></span>
+            </button>
+            <button type="button" class="top-avatar-btn" id="topProfileBtn" aria-label="Profile and Theme">
+              <img src="icons/icon-192.png" alt="Dande Music" />
+            </button>
+          </div>
+        </header>
+
+        <!-- Mood Chips Row -->
+        <div class="chip-row" id="moodChipsHome">
+          <button type="button" class="pill-chip" data-query="sleep relaxing ambient music">Sleep</button>
+          <button type="button" class="pill-chip" data-query="relaxing chill music">Relax</button>
+          <button type="button" class="pill-chip" data-query="romantic love songs">Romance</button>
+          <button type="button" class="pill-chip" data-query="energize workout hits">Energize</button>
+          <button type="button" class="pill-chip" data-query="party dance hits">Party</button>
         </div>
 
-        <div class="home-room-cta">
-          <div class="home-room-copy">
-            <span class="eyebrow">Cross-Platform Sync</span>
-            <h2>Listen Together</h2>
-            <p>Create a room or join with a 6-character code — works seamlessly between <strong>iPhone</strong> and <strong>Android Dande Music</strong>.</p>
+        <!-- QUICK PICKS large rounded swipe carousel -->
+        <div class="section-block">
+          <div class="section-eyebrow-row">
+            <h2 class="section-eyebrow">QUICK PICKS</h2>
+            <button type="button" class="section-link" id="shufflePicksBtn">Shuffle</button>
           </div>
-          <div class="home-room-actions">
-            <button class="btn btn-primary" id="homeCreateRoomBtn" type="button">Create Room</button>
-            <button class="btn btn-secondary" id="homeJoinRoomBtn" type="button">Join by Code</button>
-          </div>
+          <div class="hero-carousel" id="quickPicksCarousel"></div>
         </div>
 
-        <div class="quick-search-bar" id="homeQuickSearch">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <span>Search songs, artists, or paste a YouTube link…</span>
-        </div>
-
-        <section class="section-block" id="recentSection" hidden>
-          <div class="section-head">
-            <h2>Recently Played</h2>
-            <button class="text-btn" id="clearRecentBtn" type="button">Clear</button>
-          </div>
-          <div class="card-grid" id="recentGrid"></div>
-        </section>
-
-        <section class="section-block" id="recsSection">
-          <div class="section-head">
-            <div>
-              <h2>Recommended for You</h2>
-              <p class="muted" id="recsSubtitle">Import a Spotify playlist or like songs to personalize picks.</p>
+        <!-- Your Playlists row (with iconic pink-purple Liked Music card) -->
+        <div class="section-block">
+          <div class="playlist-header-row" id="homePlaylistsHeader">
+            <img src="icons/icon-192.png" alt="" class="playlist-header-avatar" />
+            <div class="playlist-header-text">
+              <span class="playlist-header-sub">Your playlists</span>
+              <span class="playlist-header-title">DANDE</span>
             </div>
-            <button class="text-btn" id="refreshRecsBtn" type="button">Refresh</button>
+            <button type="button" class="top-icon-btn" id="homePlaylistsArrow" aria-label="Open Library">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+            </button>
           </div>
-          <div class="track-list" id="recsList"></div>
-        </section>
+          <div class="home-playlist-row" id="homePlaylistsRow"></div>
+        </div>
 
-        <section class="section-block">
-          <div class="section-head">
-            <h2>Quick Picks</h2>
-            <button class="text-btn" id="shufflePicksBtn" type="button">Shuffle</button>
+        <!-- KEEP LISTENING horizontal strip -->
+        <div class="section-block" id="recentSection" hidden>
+          <div class="section-eyebrow-row">
+            <h2 class="section-eyebrow">KEEP LISTENING</h2>
+            <button type="button" class="section-link" id="clearRecentBtn">Clear</button>
           </div>
-          <div class="track-list" id="quickPicksList"></div>
-        </section>
+          <div class="horiz-card-row" id="recentGrid"></div>
+        </div>
+
+        <!-- RECOMMENDED FOR YOU (Spotify-based) -->
+        <div class="section-block" id="recsSection">
+          <div class="section-eyebrow-row">
+            <h2 class="section-eyebrow">RECOMMENDED FOR YOU</h2>
+            <button type="button" class="section-link" id="refreshRecsBtn">Refresh</button>
+          </div>
+          <p class="section-hint" id="recsSubtitle">Based on your Spotify imports &amp; likes.</p>
+          <div class="chart-list" id="recsList"></div>
+        </div>
       </section>
 
-      <!-- TAB: SEARCH -->
+      <!-- TAB: SEARCH (matches Screenshots/search page.png) -->
       <section class="view" id="view-search" aria-label="Search">
-        <div class="view-header">
-          <h1>Search</h1>
-          <p class="subtitle">Find any song, artist, or paste a YouTube / YouTube Music link.</p>
-        </div>
-
-        <form class="search-form" id="searchForm">
-          <div class="search-input-wrap">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input type="search" id="searchInput" placeholder="Search songs, artists, or paste YouTube URL…" autocomplete="off" />
-            <button type="button" class="clear-search-btn" id="clearSearchBtn" hidden aria-label="Clear search">✕</button>
-          </div>
-          <button type="submit" class="btn btn-primary" id="searchSubmitBtn">Search</button>
+        <form class="pill-search-bar" id="searchForm">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="searchInput" placeholder="Search music, or paste YouTube / Spotify URL…" autocomplete="off" />
+          <button type="button" class="top-icon-btn" id="clearSearchBtn" hidden aria-label="Clear">✕</button>
+          <button type="submit" class="top-icon-btn" aria-label="Search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18"/><path d="M12 3a14 14 0 0 0 0 18"/></svg>
+          </button>
         </form>
 
-        <div class="chip-row" id="moodChips">
-          <button type="button" class="chip" data-query="trending hindi songs">Hindi Hits</button>
-          <button type="button" class="chip" data-query="trending english pop songs">Global Pop</button>
-          <button type="button" class="chip" data-query="lofi chill beats">Lo-fi Chill</button>
-          <button type="button" class="chip" data-query="punjabi hits 2026">Punjabi</button>
-          <button type="button" class="chip" data-query="telugu hit songs">Telugu</button>
-          <button type="button" class="chip" data-query="workout motivation music">Workout</button>
+        <!-- Sub-tabs: Explore | Dande Chart | Album -->
+        <div class="underline-tabs" id="searchSubTabs">
+          <button type="button" class="utab" data-stab="explore">Explore</button>
+          <button type="button" class="utab active" data-stab="chart">Dande Chart</button>
+          <button type="button" class="utab" data-stab="spotify">Spotify</button>
         </div>
 
         <div class="search-status" id="searchStatus"></div>
-        <div class="track-list" id="searchResults"></div>
-      </section>
 
-      <!-- TAB: LISTEN TOGETHER -->
-      <section class="view" id="view-rooms" aria-label="Listen Together">
-        <div class="view-header">
-          <h1>Listen Together</h1>
-          <p class="subtitle">Real-time rooms shared between iPhone (Web App) and Android (Dande Music APK).</p>
+        <!-- Live Search Results (shown whenever user searches) -->
+        <div class="chart-list" id="searchResults" hidden></div>
+
+        <!-- Default Dande Chart View -->
+        <div id="searchChartPane">
+          <div class="chart-heading">
+            <h2>Top Charts</h2>
+            <p class="section-hint">Trending right now</p>
+          </div>
+          <div class="chart-list" id="topChartsList"></div>
+          <div class="chart-pager">
+            <button type="button" class="pager-btn" id="chartPrevBtn" aria-label="Previous page">‹</button>
+            <span id="chartPageLabel">1 of 2</span>
+            <button type="button" class="pager-btn" id="chartNextBtn" aria-label="Next page">›</button>
+          </div>
+
+          <h2 class="sub-section-title">Trending Artists</h2>
+          <div class="horiz-card-row" id="trendingArtistsRow"></div>
         </div>
 
-        <!-- Lobby State (not in a room) -->
-        <div class="room-lobby" id="roomLobby">
-          <div class="panel">
-            <label class="field-label" for="roomUsername">Your Display Name</label>
-            <input type="text" id="roomUsername" class="text-input" maxlength="24" placeholder="e.g. Aryan" />
+        <!-- Explore Moods Pane -->
+        <div id="searchExplorePane" hidden>
+          <div class="mood-grid">
+            <button type="button" class="mood-tile" data-query="trending hindi songs" style="--tile:#ec4899">Hindi Hits</button>
+            <button type="button" class="mood-tile" data-query="trending english pop songs" style="--tile:#3b82f6">Global Pop</button>
+            <button type="button" class="mood-tile" data-query="punjabi hits 2026" style="--tile:#f59e0b">Punjabi</button>
+            <button type="button" class="mood-tile" data-query="telugu hit songs" style="--tile:#10b981">Telugu</button>
+            <button type="button" class="mood-tile" data-query="lofi chill beats" style="--tile:#6366f1">Lo-fi Chill</button>
+            <button type="button" class="mood-tile" data-query="workout motivation music" style="--tile:#ef4444">Workout</button>
+          </div>
+        </div>
+
+        <!-- Spotify Quick Import Pane -->
+        <div id="searchSpotifyPane" hidden>
+          <div class="surface-card">
+            <h2 class="card-title">Import from Spotify</h2>
+            <p class="section-hint">Paste any public Spotify playlist, album, or track URL — no login required.</p>
+            <form class="inline-form" id="searchSpotifyForm">
+              <input type="url" id="searchSpotifyInput" class="m3-input" placeholder="https://open.spotify.com/playlist/…" autocomplete="off" />
+              <button type="submit" class="m3-btn m3-btn-primary">Import</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: LISTEN TOGETHER ROOMS (Cross-platform iPhone <-> Android) -->
+      <section class="view" id="view-rooms" aria-label="Listen Together">
+        <header class="app-topbar">
+          <h1 class="topbar-title">Listen Together</h1>
+          <div class="topbar-actions">
+            <span class="room-pill-badge" id="roomsStatusBadge">Offline</span>
+          </div>
+        </header>
+
+        <p class="section-hint top-hint">Create or join a room with a 6-character code — works seamlessly between <b>iPhone</b> and <b>Android Dande Music</b>.</p>
+
+        <!-- Lobby -->
+        <div id="roomLobby">
+          <div class="surface-card">
+            <label class="field-label" for="roomUsername">Display Name</label>
+            <input type="text" id="roomUsername" class="m3-input" maxlength="24" placeholder="Enter your name" />
 
             <label class="field-label" for="roomServerSelect">Sync Server</label>
-            <select id="roomServerSelect" class="text-input">
-              <option value="wss://metroserverx.meowery.eu/ws">Metrolist Server — Poland (Default Android Sync)</option>
+            <select id="roomServerSelect" class="m3-input">
+              <option value="wss://metroserverx.meowery.eu/ws">Metrolist Server — Poland (Android Default)</option>
               <option value="wss://devilmi-vivi-music-listen-together.hf.space">Hugging Face Sync — Global</option>
               <option value="custom">Custom WebSocket Server…</option>
             </select>
-            <input type="url" id="customServerInput" class="text-input" placeholder="wss://your-server.example/ws" hidden />
+            <input type="url" id="customServerInput" class="m3-input" placeholder="wss://your-server.example/ws" hidden />
 
-            <div class="lobby-actions">
-              <button type="button" class="btn btn-primary btn-lg" id="createRoomBtn">Create New Room</button>
-            </div>
+            <button type="button" class="m3-btn m3-btn-primary m3-btn-full" id="createRoomBtn">Create New Room</button>
           </div>
 
-          <div class="panel">
-            <h2>Join an Existing Room</h2>
-            <p class="muted">Ask your friend on Android or iPhone for their 6-character room code.</p>
-            <form class="join-form" id="joinRoomForm">
-              <input type="text" id="joinCodeInput" class="text-input code-input" maxlength="10" placeholder="ROOM CODE" autocapitalize="characters" autocomplete="off" />
-              <button type="submit" class="btn btn-primary" id="joinRoomBtn">Join</button>
+          <div class="surface-card">
+            <h2 class="card-title">Join by Code</h2>
+            <p class="section-hint">Enter the code from a friend on Android or iPhone.</p>
+            <form class="inline-form" id="joinRoomForm">
+              <input type="text" id="joinCodeInput" class="m3-input code-input" maxlength="10" placeholder="ROOM CODE" autocapitalize="characters" autocomplete="off" />
+              <button type="submit" class="m3-btn m3-btn-primary" id="joinRoomBtn">Join</button>
             </form>
           </div>
 
           <div class="room-alert" id="roomLobbyStatus" hidden></div>
-
-          <div class="compat-note">
-            <strong>How to join from Android Dande Music:</strong>
-            Open Dande Music on Android → <b>Listen Together</b> → enter the exact same <b>Room Code</b> shown after creating a room here. Both phones stay synced on play, pause, seek, and song changes.
-          </div>
         </div>
 
-        <!-- Active Room State -->
-        <div class="room-active" id="roomActive" hidden>
-          <div class="panel room-hero-bar">
+        <!-- Active Room -->
+        <div id="roomActive" hidden>
+          <div class="surface-card room-code-card">
             <div>
-              <span class="eyebrow" id="roomRoleBadge">Guest</span>
-              <div class="room-code-display">
-                <span id="activeRoomCode">------</span>
-                <button type="button" class="btn btn-secondary btn-sm" id="copyRoomCodeBtn">Copy Code</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="copyRoomLinkBtn">Copy Link</button>
-              </div>
-              <p class="muted" id="roomSyncState">Connected · Synced with room</p>
+              <span class="room-role-label" id="roomRoleBadge">Host</span>
+              <div class="room-code-big" id="activeRoomCode">------</div>
             </div>
-            <div class="room-top-buttons">
-              <button type="button" class="btn btn-secondary btn-sm" id="requestSyncBtn">Resync</button>
-              <button type="button" class="btn btn-danger btn-sm" id="leaveRoomBtn">Leave</button>
+            <div class="room-code-actions">
+              <button type="button" class="m3-btn m3-btn-tonal" id="copyRoomCodeBtn">Copy</button>
+              <button type="button" class="m3-btn m3-btn-tonal" id="copyRoomLinkBtn">Invite</button>
+              <button type="button" class="m3-btn m3-btn-tonal" id="requestSyncBtn">Resync</button>
+              <button type="button" class="m3-btn m3-btn-danger" id="leaveRoomBtn">Leave</button>
             </div>
           </div>
 
-          <!-- Incoming join requests (host only) -->
-          <div class="panel" id="joinRequestsPanel" hidden>
-            <h2>Join Requests</h2>
+          <div class="surface-card" id="joinRequestsPanel" hidden>
+            <h2 class="card-title">Join Requests</h2>
             <div id="joinRequestsList" class="request-list"></div>
           </div>
 
-          <!-- Incoming song suggestions (host only) -->
-          <div class="panel" id="suggestionsPanel" hidden>
-            <h2>Song Suggestions</h2>
+          <div class="surface-card" id="suggestionsPanel" hidden>
+            <h2 class="card-title">Song Suggestions</h2>
             <div id="suggestionsList" class="request-list"></div>
           </div>
 
-          <div class="room-grid">
-            <!-- Left: Members + Controls -->
-            <div class="panel">
-              <div class="section-head">
-                <h2>Members (<span id="roomMemberCount">0</span>)</h2>
-                <label class="toggle-wrap" id="participantControlWrap" hidden>
-                  <input type="checkbox" id="participantControlToggle" />
-                  <span>Allow guests to control</span>
-                </label>
-              </div>
-              <ul class="member-list" id="roomMemberList"></ul>
-
-              <div class="divider"></div>
-              <button type="button" class="btn btn-secondary btn-full" id="roomSearchTrackBtn">
-                + Pick or Suggest a Song
-              </button>
+          <div class="surface-card">
+            <div class="section-eyebrow-row">
+              <h2 class="card-title">Members (<span id="roomMemberCount">0</span>)</h2>
+              <label class="toggle-wrap" id="participantControlWrap" hidden>
+                <input type="checkbox" id="participantControlToggle" />
+                <span>Guest controls</span>
+              </label>
             </div>
+            <ul class="member-list" id="roomMemberList"></ul>
+            <button type="button" class="m3-btn m3-btn-tonal m3-btn-full" id="roomSearchTrackBtn" style="margin-top:12px">+ Pick or Suggest a Song</button>
+          </div>
 
-            <!-- Right: Live Room Chat -->
-            <div class="panel chat-panel">
-              <h2>Room Chat</h2>
-              <div class="chat-messages" id="chatMessages">
-                <div class="chat-empty">Say hi to everyone in the room!</div>
-              </div>
-              <form class="chat-form" id="chatForm">
-                <input type="text" id="chatInput" class="text-input" maxlength="280" placeholder="Send a message…" autocomplete="off" />
-                <button type="submit" class="btn btn-primary">Send</button>
-              </form>
+          <div class="surface-card">
+            <h2 class="card-title">Room Chat</h2>
+            <div class="chat-messages" id="chatMessages">
+              <div class="chat-empty">Say hi to everyone in the room!</div>
             </div>
+            <form class="inline-form" id="chatForm">
+              <input type="text" id="chatInput" class="m3-input" maxlength="280" placeholder="Send a message…" autocomplete="off" />
+              <button type="submit" class="m3-btn m3-btn-primary">Send</button>
+            </form>
           </div>
         </div>
       </section>
 
-      <!-- TAB: LIBRARY -->
+      <!-- TAB: LIBRARY (matches Screenshots/library.png) -->
       <section class="view" id="view-library" aria-label="Library">
-        <div class="view-header">
-          <h1>Library</h1>
-          <p class="subtitle">Your liked songs, playlists, and local backup saved on this device.</p>
+        <header class="app-topbar">
+          <h1 class="topbar-title">Library</h1>
+          <div class="topbar-actions">
+            <button type="button" class="top-icon-btn" id="libHistoryBtn" aria-label="History">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+            </button>
+            <button type="button" class="top-icon-btn" id="libRoomsBtn" aria-label="Listen Together">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            </button>
+            <button type="button" class="top-avatar-btn" id="libThemeBtn" aria-label="Toggle Light/Dark Theme">
+              <img src="icons/icon-192.png" alt="Dande Music" />
+            </button>
+          </div>
+        </header>
+
+        <!-- Library Filter Chips -->
+        <div class="chip-row" id="libFilterChips">
+          <button type="button" class="pill-chip active" data-lfilter="playlists">Playlists</button>
+          <button type="button" class="pill-chip" data-lfilter="songs">Songs</button>
+          <button type="button" class="pill-chip" data-lfilter="spotify">Spotify</button>
+          <button type="button" class="pill-chip" data-lfilter="backup">Backup</button>
         </div>
 
-        <div class="library-actions">
-          <button type="button" class="btn btn-primary" id="newPlaylistBtn">+ New Playlist</button>
-          <button type="button" class="btn btn-secondary" id="exportBackupBtn">Export Backup</button>
-          <label class="btn btn-secondary file-btn">
-            Import Backup
+        <!-- 2-Column Rounded Tile Grid (exact match to library.png) -->
+        <div class="lib-tile-grid">
+          <button type="button" class="lib-tile" id="tileLiked">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+            <span>Liked (<span id="likedCount">0</span>)</span>
+          </button>
+          <button type="button" class="lib-tile" id="tileSpotify">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 10c2.5-1 5.5-1 8 0"/><path d="M8.5 13c2-.8 5-.8 7 0"/><path d="M9.5 16c1.5-.6 3.5-.6 5 0"/></svg>
+            <span>Spotify Import</span>
+          </button>
+          <button type="button" class="lib-tile" id="tileRecent">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+            <span>Keep Listening</span>
+          </button>
+          <button type="button" class="lib-tile" id="tileExport">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+            <span>Export Backup</span>
+          </button>
+          <button type="button" class="lib-tile" id="tileRecs">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 17 6-6 4 4 6-8"/><path d="M14 7h6v6"/></svg>
+            <span>For You</span>
+          </button>
+          <label class="lib-tile file-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 3h14"/></svg>
+            <span>Import Backup</span>
             <input type="file" id="importBackupInput" accept="application/json,.json" hidden />
           </label>
         </div>
 
-        <div class="panel spotify-panel">
-          <div class="spotify-head">
-            <div>
-              <span class="eyebrow">Spotify Sync</span>
-              <h2>Import from Spotify</h2>
-              <p class="muted">Paste any public Spotify playlist, album, or track link — no login needed. Your recommendations update automatically.</p>
-            </div>
-          </div>
-          <form class="join-form" id="spotifyImportForm">
-            <input type="url" id="spotifyUrlInput" class="text-input" placeholder="https://open.spotify.com/playlist/…" autocomplete="off" />
-            <button type="submit" class="btn btn-primary" id="spotifyImportBtn">Import</button>
+        <!-- Spotify Import Card -->
+        <div class="surface-card spotify-card" id="spotifyCard">
+          <h2 class="card-title">Import from Spotify</h2>
+          <p class="section-hint">Paste any public Spotify playlist, album, or track link — no login needed.</p>
+          <form class="inline-form" id="spotifyImportForm">
+            <input type="url" id="spotifyUrlInput" class="m3-input" placeholder="https://open.spotify.com/playlist/…" autocomplete="off" />
+            <button type="submit" class="m3-btn m3-btn-primary" id="spotifyImportBtn">Import</button>
           </form>
           <div class="spotify-extra">
-            <label class="text-btn file-btn">
+            <label class="section-link file-btn">
               Import CSV / TXT list
               <input type="file" id="spotifyCsvInput" accept=".csv,.txt,text/csv,text/plain" hidden />
             </label>
-            <span class="muted" id="spotifyImportStatus"></span>
+            <span class="section-hint" id="spotifyImportStatus"></span>
           </div>
         </div>
 
-        <section class="section-block">
-          <div class="section-head">
-            <h2>Liked Songs (<span id="likedCount">0</span>)</h2>
-            <button class="text-btn" id="playAllLikedBtn" type="button">Play All</button>
+        <!-- Playlists Grid -->
+        <div class="section-block" id="libPlaylistsSection">
+          <div class="section-eyebrow-row">
+            <h2 class="sub-section-title">Playlists</h2>
           </div>
-          <div class="track-list" id="likedList"></div>
-        </section>
+          <div class="playlists-grid" id="playlistsGrid"></div>
+        </div>
 
-        <section class="section-block">
-          <div class="section-head">
-            <h2>Playlists</h2>
+        <!-- Liked Songs List -->
+        <div class="section-block" id="libLikedSection">
+          <div class="section-eyebrow-row">
+            <h2 class="sub-section-title">Liked Songs</h2>
+            <button type="button" class="section-link" id="playAllLikedBtn">Play All</button>
           </div>
-          <div class="card-grid" id="playlistsGrid"></div>
-        </section>
+          <div class="chart-list" id="likedList"></div>
+        </div>
+
+        <!-- Floating + FAB (exact match to library.png) -->
+        <button type="button" class="lib-fab" id="newPlaylistBtn" aria-label="New playlist">＋</button>
       </section>
 
-      <footer class="app-footer">
-        <span>Dande Music Web App · Free for iPhone, Android &amp; Desktop</span>
-      </footer>
+      <!-- TAB: MORE / SETTINGS -->
+      <section class="view" id="view-more" aria-label="More">
+        <header class="app-topbar">
+          <h1 class="topbar-title">More</h1>
+        </header>
+        <div class="surface-card">
+          <div class="menu-row">
+            <div>
+              <div class="menu-title">Appearance Theme</div>
+              <div class="section-hint">Switch between Dande Light (Android default) and Dark mode.</div>
+            </div>
+            <button type="button" class="m3-btn m3-btn-tonal" id="themeToggleBtn">Dark Mode</button>
+          </div>
+          <div class="menu-divider"></div>
+          <div class="menu-row">
+            <div>
+              <div class="menu-title">Listen Together Rooms</div>
+              <div class="section-hint">Sync playback live with Android Dande Music users.</div>
+            </div>
+            <button type="button" class="m3-btn m3-btn-tonal" id="moreOpenRoomsBtn">Open</button>
+          </div>
+          <div class="menu-divider"></div>
+          <div class="menu-row">
+            <div>
+              <div class="menu-title">Android APK</div>
+              <div class="section-hint">Download the latest signed Dande Music APK.</div>
+            </div>
+            <a class="m3-btn m3-btn-primary" href="https://github.com/Dande-at-work/Dande-Music/releases/latest" target="_blank" rel="noopener">Get APK</a>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
-  <!-- Persistent Mini Player -->
-  <div class="mini-player" id="miniPlayer" hidden>
-    <div class="mini-progress-track">
-      <div class="mini-progress-fill" id="miniProgressFill"></div>
-    </div>
-    <button type="button" class="mini-info" id="openNowPlayingBtn">
-      <img id="miniArt" src="icons/icon-192.png" alt="Album art" class="mini-art" />
-      <div class="mini-text">
-        <div class="mini-title" id="miniTitle">Not playing</div>
-        <div class="mini-artist" id="miniArtist">Select a song</div>
-      </div>
+  <!-- Floating Pill Mini Player (exact match to Home.png, library.png, search page.png) -->
+  <div class="mini-player-pill" id="miniPlayer" hidden>
+    <button type="button" class="mini-art-ring-wrap" id="openNowPlayingBtn" aria-label="Open Now Playing">
+      <svg class="mini-ring" viewBox="0 0 52 52">
+        <circle class="mini-ring-track" cx="26" cy="26" r="23" />
+        <circle class="mini-ring-fill" id="miniRingFill" cx="26" cy="26" r="23" />
+      </svg>
+      <img id="miniArt" src="icons/icon-192.png" alt="Album art" class="mini-art-circle" />
     </button>
-    <div class="mini-controls">
-      <button type="button" class="icon-btn" id="miniLikeBtn" aria-label="Like song">♡</button>
-      <button type="button" class="icon-btn play-btn-sm" id="miniPlayBtn" aria-label="Play or pause">▶</button>
-      <button type="button" class="icon-btn" id="miniNextBtn" aria-label="Next song">⏭</button>
+    <button type="button" class="mini-meta" id="miniMetaBtn">
+      <div class="mini-title" id="miniTitle">Not playing</div>
+      <div class="mini-artist" id="miniArtist">Select a song</div>
+    </button>
+    <div class="mini-actions">
+      <button type="button" class="mini-icon-btn" id="miniPrevBtn" aria-label="Previous">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+      </button>
+      <button type="button" class="mini-play-circle" id="miniPlayBtn" aria-label="Play or pause">
+        <svg id="miniPlayIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+      <button type="button" class="mini-icon-btn" id="miniNextBtn" aria-label="Next">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+      </button>
     </div>
   </div>
 
-  <!-- Mobile Bottom Navigation Bar -->
-  <nav class="bottom-nav" aria-label="Mobile navigation">
-    <button class="bnav-btn active" data-tab="home" id="bnavHome" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/></svg>
-      <span>Home</span>
+  <!-- Centered Floating Pill Bottom Nav (exact match to screenshots) -->
+  <nav class="floating-nav" aria-label="Primary navigation">
+    <button class="fnav-btn active" data-tab="home" id="navHome" type="button">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 3 10.5V21h6v-6h6v6h6V10.5L12 3z"/></svg>
+      <span class="fnav-label">Home</span>
     </button>
-    <button class="bnav-btn" data-tab="search" id="bnavSearch" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <span>Search</span>
+    <button class="fnav-btn" data-tab="search" id="navSearch" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <span class="fnav-label">Search</span>
     </button>
-    <button class="bnav-btn" data-tab="rooms" id="bnavRooms" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-      <span>Rooms</span>
-      <span class="nav-dot" id="bnavRoomDot" hidden></span>
+    <button class="fnav-btn" data-tab="rooms" id="navRooms" type="button" aria-label="Listen Together">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span class="fnav-label">Rooms</span>
+      <span class="room-live-dot" id="bnavRoomDot" hidden></span>
     </button>
-    <button class="bnav-btn" data-tab="library" id="bnavLibrary" type="button">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
-      <span>Library</span>
+    <button class="fnav-btn" data-tab="library" id="navLibrary" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="14" height="14" rx="2"/><path d="M4 8v10a2 2 0 0 0 2 2h10"/><path d="m13 8v5.5a1.5 1.5 0 1 1-1-1.4V8h3"/></svg>
+      <span class="fnav-label">Library</span>
+    </button>
+    <button class="fnav-btn" data-tab="more" id="navMore" type="button" aria-label="More">
+      <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18" cy="12" r="1.8"/></svg>
+      <span class="fnav-label">More</span>
     </button>
   </nav>
 
-  <!-- Full-Screen Now Playing Sheet -->
+  <!-- Full-Screen Now Playing Sheet (matches Screenshots/Apple inspired music page.png & lyrics.png) -->
   <div class="now-playing-sheet" id="nowPlayingSheet" hidden role="dialog" aria-modal="true" aria-label="Now Playing">
-    <div class="np-backdrop" id="npBackdrop"></div>
-    <div class="np-inner">
-      <header class="np-header">
-        <button type="button" class="icon-btn" id="closeNowPlayingBtn" aria-label="Close player">⌄</button>
-        <div class="np-header-center">
-          <span class="eyebrow" id="npRoomTag">Now Playing</span>
-          <div class="np-audio-mode" id="npAudioMode" hidden></div>
-        </div>
-        <button type="button" class="icon-btn" id="npAddToPlaylistBtn" aria-label="Add to playlist">＋</button>
-      </header>
+    <div class="np-bg-blur" id="npBgBlur"></div>
+    <div class="np-art-full-wrap" id="npArtFullWrap">
+      <img id="npArt" src="icons/icon-512.png" alt="Album artwork" class="np-art-full" />
+      <div class="np-art-scrim"></div>
+    </div>
 
-      <div class="np-tabs">
-        <button type="button" class="np-tab active" data-np="player">Player</button>
-        <button type="button" class="np-tab" data-np="lyrics">Lyrics</button>
-        <button type="button" class="np-tab" data-np="queue">Queue</button>
-      </div>
+    <div class="np-content">
+      <button type="button" class="np-grabber" id="closeNowPlayingBtn" aria-label="Close player">
+        <span></span>
+      </button>
 
-      <!-- NP: Player -->
+      <!-- Player Pane -->
       <div class="np-pane active" id="npPanePlayer">
-        <div class="np-art-wrap">
-          <img id="npArt" src="icons/icon-512.png" alt="Now playing artwork" class="np-art" />
-        </div>
+        <div class="np-spacer"></div>
         <div class="np-meta-row">
           <div class="np-meta">
             <div class="np-title" id="npTitle">Not playing</div>
-            <div class="np-artist" id="npArtist">Select a song to start</div>
+            <div class="np-artist" id="npArtist">Select a song</div>
           </div>
-          <button type="button" class="icon-btn np-like-btn" id="npLikeBtn" aria-label="Like song">♡</button>
+          <div class="np-meta-btns">
+            <button type="button" class="np-circle-btn" id="npAddToPlaylistBtn" aria-label="Add to playlist">⋮</button>
+            <button type="button" class="np-circle-btn" id="npLikeBtn" aria-label="Like song">♡</button>
+          </div>
         </div>
 
-        <div class="np-seek">
-          <input type="range" id="seekBar" min="0" max="100" value="0" aria-label="Seek position" />
+        <div class="np-seek-wrap">
+          <input type="range" id="seekBar" class="np-slider" min="0" max="100" value="0" aria-label="Seek position" />
           <div class="np-times">
             <span id="currentTime">0:00</span>
             <span id="totalTime">0:00</span>
           </div>
         </div>
 
-        <div class="np-controls">
-          <button type="button" class="icon-btn" id="shuffleBtn" aria-label="Toggle shuffle">🔀</button>
-          <button type="button" class="icon-btn np-skip" id="prevBtn" aria-label="Previous song">⏮</button>
-          <button type="button" class="np-play-main" id="playBtn" aria-label="Play or pause">▶</button>
-          <button type="button" class="icon-btn np-skip" id="nextBtn" aria-label="Next song">⏭</button>
-          <button type="button" class="icon-btn" id="repeatBtn" aria-label="Toggle repeat">🔁</button>
+        <div class="np-transport">
+          <button type="button" class="np-transport-btn" id="prevBtn" aria-label="Previous">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/></svg>
+          </button>
+          <button type="button" class="np-transport-play" id="playBtn" aria-label="Play or pause">
+            <svg id="npPlayIcon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          </button>
+          <button type="button" class="np-transport-btn" id="nextBtn" aria-label="Next">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="m4 18 8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg>
+          </button>
         </div>
       </div>
 
-      <!-- NP: Lyrics -->
+      <!-- Lyrics Pane (matches Screenshots/lyrics.png) -->
       <div class="np-pane" id="npPaneLyrics">
         <div class="lyrics-container" id="lyricsContainer">
-          <p class="lyrics-empty">Play a song to load synced lyrics from LRCLIB.</p>
+          <p class="lyrics-empty">Play a song to load synced lyrics.</p>
         </div>
       </div>
 
-      <!-- NP: Queue -->
+      <!-- Queue Pane -->
       <div class="np-pane" id="npPaneQueue">
-        <div class="section-head">
-          <h2>Up Next</h2>
-          <button type="button" class="text-btn" id="clearQueueBtn">Clear Queue</button>
+        <div class="section-eyebrow-row" style="margin-bottom:10px">
+          <h2 class="np-queue-title">Up Next</h2>
+          <button type="button" class="np-text-btn" id="clearQueueBtn">Clear</button>
         </div>
-        <div class="track-list" id="queueList"></div>
+        <div class="chart-list np-queue-list" id="queueList"></div>
+      </div>
+
+      <!-- Bottom Dock (matches Apple inspired music page.png) -->
+      <div class="np-bottom-dock">
+        <button type="button" class="np-dock-icon" id="npQueueTabBtn" aria-label="Queue">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>
+        </button>
+
+        <div class="np-dock-pill">
+          <button type="button" id="npShuffleBtn" title="Shuffle">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>
+          </button>
+          <span class="np-dock-sep"></span>
+          <button type="button" id="npRoomShortcutBtn" title="Audio mode / Listen Together">
+            <span id="npAudioBadge" class="np-audio-pill">BG</span>
+          </button>
+          <span class="np-dock-sep"></span>
+          <button type="button" id="npRepeatBtn" title="Repeat">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+          </button>
+        </div>
+
+        <button type="button" class="np-dock-icon" id="npLyricsTabBtn" aria-label="Lyrics">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 10h.01M12 10h.01M16 10h.01"/></svg>
+        </button>
       </div>
     </div>
   </div>
 
-  <!-- Toast notification -->
+  <!-- Toast -->
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="https://www.youtube.com/iframe_api"></script>
