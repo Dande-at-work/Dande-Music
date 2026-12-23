@@ -10,6 +10,10 @@
         <item name="android:enforceNavigationBarContrast" tools:ignore="NewApi">false</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="windowSplashScreenBackground">#ffffff</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.echomusic</item>
+        <item name="splashScreenIconSize">192dp</item>
     </style>
 
     <!-- Widget Theme with Material 3 colors fallback for API < 31 -->

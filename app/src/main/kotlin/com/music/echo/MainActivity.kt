@@ -500,8 +500,12 @@ class MainActivity : ComponentActivity() {
   @SuppressLint("UnusedMaterial3ScaffoldPaddingParameter")
   @OptIn(ExperimentalMaterial3Api::class)
   override fun onCreate(savedInstanceState: Bundle?) {
-    val splashScreen = installSplashScreen()
-    setupSplashScreenBranding(splashScreen)
+    try {
+      val splashScreen = installSplashScreen()
+      setupSplashScreenBranding(splashScreen)
+    } catch (e: Exception) {
+      timber.log.Timber.w(e, "Failed to install splash screen, continuing startup")
+    }
     super.onCreate(savedInstanceState)
     intent?.data?.let { uri ->
       if ((uri.scheme == "echomusic" || uri.scheme == "dandemusic") && uri.host == "spotify-callback" ||
