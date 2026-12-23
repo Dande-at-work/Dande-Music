@@ -70,7 +70,7 @@ fun CommentTogetherScreen(navController: NavController) {
         title = {
           Column {
             Text(
-              text = stringResource(R.string.comments),
+              text = "Room Chat",
               style = MaterialTheme.typography.titleLarge,
               fontWeight = FontWeight.Bold,
             )

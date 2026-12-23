@@ -116,6 +116,7 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
   val userId by listenTogetherManager.userId.collectAsState()
   val pendingJoinRequests by listenTogetherManager.pendingJoinRequests.collectAsState()
   val pendingSuggestions by listenTogetherManager.pendingSuggestions.collectAsState()
+  val chatMessages by listenTogetherManager.chatMessages.collectAsState()
 
   val (listenTogetherInTopBar) = rememberPreference(ListenTogetherInTopBarKey, defaultValue = true)
   val shouldShowTopBar = showTopBar || listenTogetherInTopBar
@@ -297,6 +298,62 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
               onApprove = { listenTogetherManager.approveSuggestion(it) },
               onReject = { listenTogetherManager.rejectSuggestion(it, "Rejected by host") },
             )
+          }
+        }
+
+        item {
+          val latestMessage = chatMessages.lastOrNull()
+          Surface(
+            onClick = { navController.navigate("listen_together/chat") },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                painter = painterResource(R.drawable.chat_msg),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(24.dp),
+              )
+              Spacer(Modifier.width(14.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Room Chat",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                  text =
+                    if (latestMessage != null) {
+                      "${latestMessage.username}: ${latestMessage.message}"
+                    } else {
+                      "Tap to chat with everyone in the room"
+                    },
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                  maxLines = 1,
+                )
+              }
+              if (chatMessages.isNotEmpty()) {
+                Surface(
+                  shape = RoundedCornerShape(12.dp),
+                  color = MaterialTheme.colorScheme.primary,
+                ) {
+                  Text(
+                    text = chatMessages.size.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                  )
+                }
+              }
+            }
           }
         }
 
