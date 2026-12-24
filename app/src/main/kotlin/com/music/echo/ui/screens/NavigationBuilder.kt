@@ -116,6 +116,33 @@ fun NavGraphBuilder.navigationBuilder(
 
   composable("listen_together/chat") { CommentTogetherScreen(navController) }
 
+  composable("social/friends") {
+    echo.music.iad1tya.ui.screens.social.FriendsAndChatsScreen(navController)
+  }
+
+  composable(
+    route = "social/chat/{friendUid}/{friendName}",
+    arguments =
+      listOf(
+        navArgument("friendUid") { type = NavType.StringType },
+        navArgument("friendName") { type = NavType.StringType },
+      ),
+  ) { backStackEntry ->
+    val friendUid = backStackEntry.arguments?.getString("friendUid") ?: return@composable
+    val encodedName = backStackEntry.arguments?.getString("friendName") ?: "Friend"
+    val friendName =
+      try {
+        java.net.URLDecoder.decode(encodedName, "UTF-8")
+      } catch (_: Exception) {
+        encodedName
+      }
+    echo.music.iad1tya.ui.screens.social.DirectChatScreen(
+      navController = navController,
+      friendUid = friendUid,
+      friendName = friendName,
+    )
+  }
+
   composable("history") { HistoryScreen(navController) }
 
   composable("ambient_mode") { AmbientModeScreen(navController) }

@@ -369,6 +369,45 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
         }
 
         item {
+          val isNothing = MaterialTheme.isNothingTheme
+          val nothingTokens = MaterialTheme.nothing
+          Surface(
+            onClick = { navController.navigate("social/friends") },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 16.dp),
+            color = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerLow,
+            border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Icon(
+                painter = painterResource(R.drawable.group),
+                contentDescription = null,
+                tint = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp),
+              )
+              Spacer(Modifier.width(14.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Invite Friend / Friends & Chats",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = "Send a one-tap invite for room ${room.roomCode}",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = if (isNothing) nothingTokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                )
+              }
+            }
+          }
+        }
+
+        item {
           Button(
             onClick = { listenTogetherManager.leaveRoom() },
             modifier = Modifier.fillMaxWidth(),

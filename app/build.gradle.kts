@@ -261,11 +261,14 @@ dependencies {
   implementation(project(":dsp-core"))
   implementation(project(":usbaudio"))
 
-  // Firebase - Firebase BOM, Analytics, Remote Config, and Crashlytics
+  // Firebase - Firebase BOM, Analytics, Remote Config, Crashlytics, Auth, and Firestore
   implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
   implementation("com.google.firebase:firebase-analytics")
+  implementation("com.google.firebase:firebase-auth")
   implementation("com.google.firebase:firebase-config")
   implementation("com.google.firebase:firebase-crashlytics")
+  implementation("com.google.firebase:firebase-firestore")
+  implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
 
   // Google Drive Sync - GMS flavor only
   "gmsImplementation"(libs.play.services.auth)

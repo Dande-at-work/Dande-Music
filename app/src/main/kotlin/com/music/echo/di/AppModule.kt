@@ -8,6 +8,8 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.room.Room
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -191,4 +193,12 @@ object AppModule {
     @ApplicationContext context: Context,
     client: ListenTogetherClient,
   ): ListenTogetherManager = ListenTogetherManager(client, context)
+
+  @Singleton
+  @Provides
+  fun provideFirebaseAuth(): FirebaseAuth = FirebaseAuth.getInstance()
+
+  @Singleton
+  @Provides
+  fun provideFirebaseFirestore(): FirebaseFirestore = FirebaseFirestore.getInstance()
 }
