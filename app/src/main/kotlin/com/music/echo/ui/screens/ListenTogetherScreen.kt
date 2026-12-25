@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -84,10 +85,12 @@ import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import echo.music.iad1tya.LocalListenTogetherManager
 import echo.music.iad1tya.LocalPlayerAwareWindowInsets
+import echo.music.iad1tya.LocalPlayerConnection
 import echo.music.iad1tya.R
 import echo.music.iad1tya.constants.AppBarHeight
 import echo.music.iad1tya.constants.ListenTogetherInTopBarKey
 import echo.music.iad1tya.constants.ListenTogetherUsernameKey
+import echo.music.iad1tya.constants.MiniPlayerHeight
 import echo.music.iad1tya.listentogether.ConnectionState
 import echo.music.iad1tya.listentogether.JoinRequestPayload
 import echo.music.iad1tya.listentogether.ListenTogetherEvent
@@ -100,6 +103,7 @@ import echo.music.iad1tya.ui.component.Material3SettingsGroup
 import echo.music.iad1tya.ui.component.Material3SettingsItem
 import echo.music.iad1tya.ui.utils.backToMain
 import echo.music.iad1tya.utils.rememberPreference
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -120,6 +124,33 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
   val pendingJoinRequests by listenTogetherManager.pendingJoinRequests.collectAsState()
   val pendingSuggestions by listenTogetherManager.pendingSuggestions.collectAsState()
   val chatMessages by listenTogetherManager.chatMessages.collectAsState()
+  val unreadChatCount by listenTogetherManager.unreadChatCount.collectAsState()
+  val playerConnection = LocalPlayerConnection.current
+  val currentMedia by
+    playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
+  val isMiniPlayerVisible = currentMedia != null
+  val baseBottomPadding = windowInsets.asPaddingValues().calculateBottomPadding()
+  val targetPopupBottom =
+    if (isMiniPlayerVisible) {
+      maxOf(baseBottomPadding + 12.dp, MiniPlayerHeight + 24.dp)
+    } else {
+      baseBottomPadding + 12.dp
+    }
+  val popupBottomPadding by
+    animateDpAsState(
+      targetValue = targetPopupBottom,
+      animationSpec =
+        spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow),
+      label = "listenTogetherPopupBottomPadding",
+    )
+  var popupMessage by remember { mutableStateOf<String?>(null) }
+
+  LaunchedEffect(popupMessage) {
+    if (popupMessage != null) {
+      delay(3000)
+      popupMessage = null
+    }
+  }
 
   val (listenTogetherInTopBar) = rememberPreference(ListenTogetherInTopBarKey, defaultValue = true)
   val shouldShowTopBar = showTopBar || listenTogetherInTopBar
@@ -155,18 +186,21 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
       when (event) {
         is ListenTogetherEvent.JoinRejected -> {
           val reason = event.reason
-          joinErrorMessage =
+          val msg =
             when {
               reason.isNullOrBlank() -> joinRequestDeniedText
               reason.contains("invalid", ignoreCase = true) -> invalidRoomCodeText
               else -> "$joinRequestDeniedText: $reason"
             }
+          joinErrorMessage = msg
+          popupMessage = msg
           isJoiningRoom = false
           isCreatingRoom = false
         }
         is ListenTogetherEvent.JoinApproved -> {
           isJoiningRoom = false
           joinErrorMessage = null
+          popupMessage = "Joined room ${event.roomCode}"
         }
         is ListenTogetherEvent.RoomCreated -> {
           isCreatingRoom = false
@@ -174,6 +208,12 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
             context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
           val clip = android.content.ClipData.newPlainText("ListenTogetherRoom", event.roomCode)
           clipboard.setPrimaryClip(clip)
+          popupMessage = "Room ${event.roomCode} created & copied"
+        }
+        is ListenTogetherEvent.ChatMessageReceived -> {
+          if (event.payload.userId != userId) {
+            popupMessage = "${event.payload.username}: ${event.payload.message}"
+          }
         }
         else -> {}
       }
@@ -228,6 +268,7 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
     }
   }
 
+  Box(modifier = Modifier.fillMaxSize()) {
   LazyColumn(
     state = lazyListState,
     modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).imePadding(),
@@ -309,7 +350,10 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
           val isNothing = MaterialTheme.isNothingTheme
           val nothingTokens = MaterialTheme.nothing
           Surface(
-            onClick = { navController.navigate("listen_together/chat") },
+            onClick = {
+              listenTogetherManager.markChatRead()
+              navController.navigate("listen_together/chat")
+            },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 16.dp),
             color = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.secondaryContainer,
@@ -350,13 +394,13 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
                   maxLines = 1,
                 )
               }
-              if (chatMessages.isNotEmpty()) {
+              if (unreadChatCount > 0) {
                 Surface(
                   shape = RoundedCornerShape(if (isNothing) nothingTokens.pillRadius else 12.dp),
                   color = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary,
                 ) {
                   Text(
-                    text = chatMessages.size.toString(),
+                    text = unreadChatCount.toString(),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (isNothing) androidx.compose.ui.graphics.Color.White else MaterialTheme.colorScheme.onPrimary,
                     fontWeight = FontWeight.Bold,
@@ -443,7 +487,7 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
             val finalUsername = username.trim()
             if (finalUsername.isNotBlank()) {
               savedUsername = finalUsername
-              Toast.makeText(context, R.string.creating_room, Toast.LENGTH_SHORT).show()
+              popupMessage = context.getString(R.string.creating_room)
               isCreatingRoom = true
               isJoiningRoom = false
               joinErrorMessage = null
@@ -460,7 +504,7 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
                 }
               }
             } else {
-              Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
+              popupMessage = context.getString(R.string.error_username_empty)
             }
           },
           onJoinRoom = {
@@ -470,12 +514,7 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
 
             if (finalUsername.isNotBlank() && finalRoomCode.length == 8) {
               savedUsername = finalUsername
-              Toast.makeText(
-                  context,
-                  context.getString(R.string.joining_room, finalRoomCode),
-                  Toast.LENGTH_SHORT,
-                )
-                .show()
+              popupMessage = context.getString(R.string.joining_room, finalRoomCode)
               isJoiningRoom = true
               isCreatingRoom = false
               joinErrorMessage = null
@@ -492,7 +531,7 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
                 }
               }
             } else {
-              Toast.makeText(context, R.string.error_username_empty, Toast.LENGTH_SHORT).show()
+              popupMessage = context.getString(R.string.error_username_empty)
             }
           },
           onFieldFocused = { coroutineScope.launch { bringIntoViewRequester.bringIntoView() } },
@@ -586,6 +625,38 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
         }
       },
     )
+  }
+
+  val isNothing = MaterialTheme.isNothingTheme
+  val nothingTokens = MaterialTheme.nothing
+  AnimatedVisibility(
+    visible = popupMessage != null,
+    enter = fadeIn() + slideInVertically { it / 2 },
+    exit = fadeOut() + slideOutVertically { it / 2 },
+    modifier =
+      Modifier.align(Alignment.BottomCenter)
+        .padding(start = 16.dp, end = 16.dp, bottom = popupBottomPadding)
+        .imePadding(),
+  ) {
+    Surface(
+      onClick = { popupMessage = null },
+      shape = RoundedCornerShape(if (isNothing) nothingTokens.pillRadius else 16.dp),
+      color = if (isNothing) nothingTokens.surface2 else MaterialTheme.colorScheme.inverseSurface,
+      border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
+      tonalElevation = if (isNothing) 0.dp else 4.dp,
+      shadowElevation = 6.dp,
+    ) {
+      Text(
+        text = popupMessage ?: "",
+        style = MaterialTheme.typography.bodyMedium,
+        color =
+          if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.inverseOnSurface,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+      )
+    }
+  }
   }
 }
 

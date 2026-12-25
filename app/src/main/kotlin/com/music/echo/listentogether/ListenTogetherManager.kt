@@ -32,6 +32,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -132,9 +134,19 @@ constructor(
       .stateIn(scope, SharingStarted.WhileSubscribed(5000), false)
 
   private val _chatMessages = MutableStateFlow<List<ChatMessagePayload>>(emptyList())
-  val chatMessages = _chatMessages
+  val chatMessages: StateFlow<List<ChatMessagePayload>> = _chatMessages.asStateFlow()
+  private val _unreadChatCount = MutableStateFlow(0)
+  val unreadChatCount: StateFlow<Int> = _unreadChatCount.asStateFlow()
   private var chatListenerReg: ListenerRegistration? = null
   private var activeChatRoomCode: String? = null
+  @Volatile private var isChatOpen = false
+  private val seenMessageKeys = mutableSetOf<String>()
+  private var firestoreChatMessages: List<ChatMessagePayload> = emptyList()
+  private val wsChatMessages = mutableListOf<ChatMessagePayload>()
+  private val pendingLocalChatMessages = mutableListOf<ChatMessagePayload>()
+  private var lastSentSeekPos: Long = -1L
+  private var lastSentSeekTime: Long = 0L
+  private var authSignInInProgress = false
 
   private val playerListener =
     object : Player.Listener {
@@ -215,7 +227,7 @@ constructor(
           val metadata = player.currentMetadata ?: mediaItem.metadata
           if (metadata != null) {
             Timber.tag(TAG).d("Host sending track change: ${metadata.title} (isPlaying=$isPlaying)")
-            sendTrackChange(metadata)
+            sendTrackChangeInternal(metadata)
 
             if (isPlaying) {
               Timber.tag(TAG).d("Host is playing during track change, sending PLAY at pos=0")
@@ -238,10 +250,11 @@ constructor(
           if (isSyncing || !canControlMusic || !isInRoom) return
 
           if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-            Timber.tag(TAG).d("Host sending SEEK to ${newPosition.positionMs}")
-            sendPlaybackActionWithSync {
-              client.sendPlaybackAction(PlaybackActions.SEEK, position = newPosition.positionMs)
+            if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
+              // Item changed via seek/skip — onMediaItemTransition handles CHANGE_TRACK
+              return
             }
+            broadcastSeek(newPosition.positionMs)
           }
         } catch (e: Exception) {
           Timber.tag(TAG).e(e, "Error in onPositionDiscontinuity")
@@ -267,12 +280,25 @@ constructor(
       oldConnection?.onSkipPrevious = null
       oldConnection?.onSkipNext = null
       oldConnection?.onRestartSong = null
+      oldConnection?.onSeek = null
 
       playerConnection = connection
       refreshSyncCapabilities()
     } catch (e: Exception) {
       Timber.tag(TAG).e(e, "Error in setPlayerConnection")
     }
+  }
+
+  private fun broadcastSeek(positionMs: Long) {
+    if (!canControlMusic || !isInRoom) return
+    val now = System.currentTimeMillis()
+    if (kotlin.math.abs(positionMs - lastSentSeekPos) < 250L && (now - lastSentSeekTime) < 350L) {
+      return
+    }
+    lastSentSeekPos = positionMs
+    lastSentSeekTime = now
+    Timber.tag(TAG).d("Host broadcasting SEEK to $positionMs")
+    client.sendPlaybackAction(PlaybackActions.SEEK, position = positionMs)
   }
 
   private fun sendPlaybackActionWithSync(action: () -> Unit) {
@@ -289,6 +315,16 @@ constructor(
     val connection = playerConnection ?: return
 
     connection.shouldBlockPlaybackChanges = { isGuestPlaybackRestricted }
+
+    connection.onSeek = { position ->
+      try {
+        if (canControlMusic && isInRoom) {
+          broadcastSeek(position)
+        }
+      } catch (e: Exception) {
+        Timber.tag(TAG).e(e, "Error in onSeek")
+      }
+    }
 
     connection.onSkipPrevious = {
       try {
@@ -314,9 +350,7 @@ constructor(
       try {
         if (canControlMusic && !isSyncing) {
           Timber.tag(TAG).d("Restart Song triggered (sending 1ms as 0ms workaround)")
-          sendPlaybackActionWithSync {
-            client.sendPlaybackAction(PlaybackActions.SEEK, position = 1L)
-          }
+          broadcastSeek(1L)
         }
       } catch (e: Exception) {
         Timber.tag(TAG).e(e, "Error in onRestartSong")
@@ -487,7 +521,7 @@ constructor(
       }
       is ListenTogetherEvent.PlaybackSync -> {
         Timber.tag(TAG).d("PlaybackSync received: ${event.action.action}")
-        if (isSyncing) return
+        if (isHost && !allowParticipantControl) return
         handlePlaybackSync(event.action)
       }
       is ListenTogetherEvent.UserJoined -> {
@@ -544,6 +578,7 @@ constructor(
       }
       is ListenTogetherEvent.Reconnected -> {
         Timber.tag(TAG).d("Reconnected to room: ${event.roomCode}, isHost: ${event.isHost}")
+        startFirestoreChatObservation(event.roomCode)
         try {
 
           val connection = playerConnection
@@ -663,7 +698,8 @@ constructor(
       }
       is ListenTogetherEvent.ChatMessageReceived -> {
         Timber.tag(TAG).d("Chat message received from ${event.payload.username}")
-        _chatMessages.value = _chatMessages.value + event.payload
+        wsChatMessages.add(event.payload)
+        publishMergedChatMessages()
       }
       is ListenTogetherEvent.RoomSettingsChanged -> {
         Timber.tag(TAG)
@@ -694,7 +730,15 @@ constructor(
     bufferCompleteReceivedForTrack = null
     lastRole = RoomRole.NONE
     lastSyncActionTime = 0L
+    lastSentSeekPos = -1L
+    lastSentSeekTime = 0L
     ++currentTrackGeneration
+    firestoreChatMessages = emptyList()
+    wsChatMessages.clear()
+    pendingLocalChatMessages.clear()
+    seenMessageKeys.clear()
+    isChatOpen = false
+    _unreadChatCount.value = 0
     _chatMessages.value = emptyList()
   }
 
@@ -927,21 +971,27 @@ constructor(
           val pos = action.position ?: 0L
           val now = System.currentTimeMillis()
 
-          if (now - lastSyncActionTime < SYNC_DEBOUNCE_THRESHOLD_MS) {
-            Timber.tag(TAG)
-              .d("Guest: SEEK debounced (only ${now - lastSyncActionTime}ms since last sync)")
+          if (bufferingTrackId != null) {
+            pendingSyncState =
+              (pendingSyncState
+                  ?: SyncStatePayload(
+                    currentTrack = roomState.value?.currentTrack,
+                    isPlaying = player.playWhenReady,
+                    position = pos,
+                    lastUpdate = now,
+                  ))
+                .copy(position = pos, lastUpdate = now)
+            applyPendingSyncIfReady()
             return
           }
 
-          if (kotlin.math.abs(player.currentPosition - pos) > POSITION_TOLERANCE_MS) {
+          if (kotlin.math.abs(player.currentPosition - pos) > 500L) {
             Timber.tag(TAG)
-              .d(
-                "Guest: SEEK to $pos from ${player.currentPosition} (diff > ${POSITION_TOLERANCE_MS}ms)",
-              )
+              .d("Guest: SEEK to $pos from ${player.currentPosition}")
             connection.seekTo(pos, onShownItem = false)
             lastSyncActionTime = now
           } else {
-            Timber.tag(TAG).d("Guest: SEEK ignored (position diff < ${POSITION_TOLERANCE_MS}ms)")
+            Timber.tag(TAG).d("Guest: SEEK ignored (position diff <= 500ms)")
           }
         }
         PlaybackActions.CHANGE_TRACK -> {
@@ -1638,43 +1688,154 @@ constructor(
     Timber.tag(TAG).d("Host heartbeat stopped")
   }
 
+  private fun currentChatUserId(): String =
+    userId.value ?: FirebaseAuth.getInstance().currentUser?.uid ?: "local"
+
+  private fun messageDedupKey(msg: ChatMessagePayload): String {
+    val bucket = msg.timestamp / 15_000L
+    return "${msg.userId}|${msg.message.trim()}|$bucket"
+  }
+
+  fun setChatOpen(open: Boolean) {
+    isChatOpen = open
+    if (open) {
+      markChatRead()
+    }
+  }
+
+  fun markChatRead() {
+    _unreadChatCount.value = 0
+    seenMessageKeys.addAll(_chatMessages.value.map { messageDedupKey(it) })
+  }
+
+  private fun publishMergedChatMessages() {
+    val myUid = currentChatUserId()
+    val merged = linkedMapOf<String, ChatMessagePayload>()
+
+    fun addMessage(msg: ChatMessagePayload) {
+      val key = messageDedupKey(msg)
+      val existing = merged[key]
+      if (existing == null) {
+        merged[key] = msg
+      } else if (existing.replyTo == null && msg.replyTo != null) {
+        merged[key] = existing.copy(replyTo = msg.replyTo)
+      }
+    }
+
+    // Prefer Firestore order/timestamps first, then merge any WS-only and pending local messages
+    firestoreChatMessages.forEach(::addMessage)
+    wsChatMessages.forEach(::addMessage)
+
+    // Drop optimistic local copies that have now arrived from Firestore or WS
+    val confirmedKeys = merged.keys.toSet()
+    pendingLocalChatMessages.removeAll { messageDedupKey(it) in confirmedKeys }
+    pendingLocalChatMessages.forEach(::addMessage)
+
+    val sorted = merged.values.sortedBy { it.timestamp }
+    val newKeys = sorted.map { messageDedupKey(it) }
+
+    if (isChatOpen) {
+      seenMessageKeys.addAll(newKeys)
+      _unreadChatCount.value = 0
+    } else {
+      var newlyUnread = 0
+      for (msg in sorted) {
+        val key = messageDedupKey(msg)
+        if (seenMessageKeys.add(key)) {
+          val isMine =
+            msg.userId == myUid ||
+              msg.userId == userId.value ||
+              msg.userId == FirebaseAuth.getInstance().currentUser?.uid
+          if (!isMine) {
+            newlyUnread++
+          }
+        }
+      }
+      if (newlyUnread > 0) {
+        _unreadChatCount.value += newlyUnread
+      }
+    }
+
+    _chatMessages.value = sorted
+  }
+
+  private fun ensureFirebaseAuthForChat(onReady: () -> Unit) {
+    val auth = FirebaseAuth.getInstance()
+    if (auth.currentUser != null) {
+      onReady()
+      return
+    }
+    if (authSignInInProgress) return
+    authSignInInProgress = true
+    auth.signInAnonymously()
+      .addOnSuccessListener {
+        authSignInInProgress = false
+        onReady()
+      }
+      .addOnFailureListener { err ->
+        authSignInInProgress = false
+        Timber.tag(TAG).w(err, "Anonymous Firebase Auth sign-in failed for room chat; WS relay remains active")
+      }
+  }
+
   private fun startFirestoreChatObservation(roomCode: String) {
     val cleanCode = roomCode.trim()
-    if (cleanCode.isEmpty() || activeChatRoomCode == cleanCode) return
+    if (cleanCode.isEmpty()) return
+    if (activeChatRoomCode == cleanCode && chatListenerReg != null) return
     stopFirestoreChatObservation()
     activeChatRoomCode = cleanCode
 
-    try {
-      chatListenerReg =
-        FirebaseFirestore.getInstance()
-          .collection("rooms")
-          .document(cleanCode)
-          .collection("messages")
-          .orderBy("timestamp", Query.Direction.ASCENDING)
-          .addSnapshotListener { snap, err ->
-            if (err != null) {
-              Timber.tag(TAG).w(err, "Firestore room chat listener error for $cleanCode")
-              return@addSnapshotListener
-            }
-            if (snap == null) return@addSnapshotListener
-            val remoteMessages =
-              snap.documents.mapNotNull { doc ->
-                val text = doc.getString("text") ?: return@mapNotNull null
-                val senderUid = doc.getString("senderUid") ?: ""
-                val senderName = doc.getString("senderName") ?: "Listener"
-                val ts = doc.getTimestamp("timestamp")?.toDate()?.time ?: System.currentTimeMillis()
-                ChatMessagePayload(
-                  userId = senderUid,
-                  username = senderName,
-                  message = text,
-                  timestamp = ts,
-                )
+    val attachListener = {
+      if (activeChatRoomCode == cleanCode && chatListenerReg == null) {
+        try {
+          chatListenerReg =
+            FirebaseFirestore.getInstance()
+              .collection("rooms")
+              .document(cleanCode)
+              .collection("messages")
+              .orderBy("timestamp", Query.Direction.ASCENDING)
+              .addSnapshotListener { snap, err ->
+                if (err != null) {
+                  Timber.tag(TAG).w(err, "Firestore room chat listener error for $cleanCode")
+                  return@addSnapshotListener
+                }
+                if (snap == null) return@addSnapshotListener
+                firestoreChatMessages =
+                  snap.documents.mapNotNull { doc ->
+                    val text = doc.getString("text") ?: return@mapNotNull null
+                    val senderUid = doc.getString("senderUid") ?: ""
+                    val senderName = doc.getString("senderName") ?: "Listener"
+                    val ts =
+                      doc.getTimestamp("timestamp")?.toDate()?.time ?: System.currentTimeMillis()
+                    val replyUser = doc.getString("replyToUsername")
+                    val replyText = doc.getString("replyToMessage")
+                    val replyTo =
+                      if (!replyUser.isNullOrBlank() && !replyText.isNullOrBlank()) {
+                        RepliedMessage(replyUser, replyText)
+                      } else {
+                        null
+                      }
+                    ChatMessagePayload(
+                      userId = senderUid,
+                      username = senderName,
+                      message = text,
+                      timestamp = ts,
+                      replyTo = replyTo,
+                    )
+                  }
+                publishMergedChatMessages()
               }
-            _chatMessages.value = remoteMessages
-          }
-      Timber.tag(TAG).d("Started Firestore chat listener for room $cleanCode")
-    } catch (e: Exception) {
-      Timber.tag(TAG).e(e, "Failed to start Firestore room chat listener")
+          Timber.tag(TAG).d("Started Firestore chat listener for room $cleanCode")
+        } catch (e: Exception) {
+          Timber.tag(TAG).e(e, "Failed to start Firestore room chat listener")
+        }
+      }
+    }
+
+    if (FirebaseAuth.getInstance().currentUser != null) {
+      attachListener()
+    } else {
+      ensureFirebaseAuthForChat { attachListener() }
     }
   }
 
@@ -1688,14 +1849,14 @@ constructor(
     val text = message.trim()
     if (text.isEmpty()) return
 
-    val myUid = userId.value ?: FirebaseAuth.getInstance().currentUser?.uid ?: "local"
+    val myUid = currentChatUserId()
     val myName =
       roomState.value?.users?.firstOrNull { it.userId == userId.value }?.username
         ?: FirebaseAuth.getInstance().currentUser?.displayName
         ?: "Me"
     val now = System.currentTimeMillis()
 
-    // Optimistic local UI insertion so sent messages show up immediately
+    // Optimistic local UI insertion so sent messages show up immediately without duplicates
     val optimistic =
       ChatMessagePayload(
         userId = myUid,
@@ -1704,35 +1865,48 @@ constructor(
         timestamp = now,
         replyTo = replyTo,
       )
-    _chatMessages.value = _chatMessages.value + optimistic
+    seenMessageKeys.add(messageDedupKey(optimistic))
+    pendingLocalChatMessages.add(optimistic)
+    publishMergedChatMessages()
 
     // Primary: write to Cloud Firestore rooms/{roomCode}/messages
     val roomCode = roomState.value?.roomCode ?: activeChatRoomCode
     if (!roomCode.isNullOrBlank()) {
-      try {
-        val docRef =
-          FirebaseFirestore.getInstance()
-            .collection("rooms")
-            .document(roomCode)
-            .collection("messages")
-            .document()
-        val data =
-          mapOf(
-            "id" to docRef.id,
-            "senderUid" to myUid,
-            "senderName" to myName,
-            "text" to text,
-            "timestamp" to FieldValue.serverTimestamp(),
-          )
-        docRef.set(data).addOnFailureListener { err ->
-          Timber.tag(TAG).w(err, "Failed to write chat message to Firestore")
+      val writeMessage = {
+        try {
+          val docRef =
+            FirebaseFirestore.getInstance()
+              .collection("rooms")
+              .document(roomCode)
+              .collection("messages")
+              .document()
+          val data =
+            mutableMapOf<String, Any>(
+              "id" to docRef.id,
+              "senderUid" to myUid,
+              "senderName" to myName,
+              "text" to text,
+              "timestamp" to FieldValue.serverTimestamp(),
+            )
+          if (replyTo != null) {
+            data["replyToUsername"] = replyTo.username
+            data["replyToMessage"] = replyTo.message
+          }
+          docRef.set(data).addOnFailureListener { err ->
+            Timber.tag(TAG).w(err, "Failed to write chat message to Firestore")
+          }
+        } catch (e: Exception) {
+          Timber.tag(TAG).e(e, "Error sending Firestore room chat message")
         }
-      } catch (e: Exception) {
-        Timber.tag(TAG).e(e, "Error sending Firestore room chat message")
+      }
+      if (FirebaseAuth.getInstance().currentUser != null) {
+        writeMessage()
+      } else {
+        ensureFirebaseAuthForChat { writeMessage() }
       }
     }
 
-    // Secondary: best-effort WebSocket relay
+    // Secondary: WebSocket relay for instant two-way delivery
     runCatching { client.sendChatMessage(text, replyTo) }
   }
 }

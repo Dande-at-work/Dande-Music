@@ -239,6 +239,7 @@ class PlayerConnection(
 
   var onSkipPrevious: (() -> Unit)? = null
   var onSkipNext: (() -> Unit)? = null
+  var onSeek: ((Long) -> Unit)? = null
 
   private var attachedPlayer: Player? = null
 
@@ -474,8 +475,12 @@ class PlayerConnection(
       } else if (onShownItem && mixShownItem() != null) {
         // The bar is the next song's, shown during a mix before the player is on it.
         player.seekTo(player.nextMediaItemIndex, position)
+        onSeek?.invoke(position)
       } else {
         player.seekTo(position)
+        if (onShownItem) {
+          onSeek?.invoke(position)
+        }
       }
     } catch (e: Exception) {
       Timber.tag(TAG).e(e, "Error in seekTo")

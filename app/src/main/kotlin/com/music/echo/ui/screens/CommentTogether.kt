@@ -11,8 +11,9 @@ import echo.music.iad1tya.ui.theme.isNothingTheme
 import echo.music.iad1tya.ui.theme.nothing
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.google.firebase.auth.FirebaseAuth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -61,7 +62,13 @@ fun CommentTogetherScreen(navController: NavController) {
   val focusManager = LocalFocusManager.current
   val coroutineScope = rememberCoroutineScope()
 
+  DisposableEffect(manager) {
+    manager.setChatOpen(true)
+    onDispose { manager.setChatOpen(false) }
+  }
+
   LaunchedEffect(messages.size) {
+    manager.markChatRead()
     if (messages.isNotEmpty()) {
       lazyListState.animateScrollToItem(messages.size - 1)
     }
@@ -183,10 +190,18 @@ fun CommentTogetherScreen(navController: NavController) {
           contentPadding = PaddingValues(16.dp),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          items(items = messages, key = { it.timestamp.toString() + it.userId }) { message ->
+          itemsIndexed(
+            items = messages,
+            key = { index, msg -> "${msg.userId}_${msg.timestamp}_$index" },
+          ) { _, message ->
+            val firebaseUid = FirebaseAuth.getInstance().currentUser?.uid
+            val isMine =
+              message.userId == userId ||
+                (firebaseUid != null && message.userId == firebaseUid) ||
+                message.userId == "local"
             MessageItem(
               message = message,
-              isMe = message.userId == userId,
+              isMe = isMine,
               onReply = { replyingTo = it },
             )
           }
