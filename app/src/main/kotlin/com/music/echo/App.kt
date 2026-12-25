@@ -365,7 +365,7 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
   @Volatile private var imageLoaderRef: java.lang.ref.WeakReference<ImageLoader>? = null
 
   override fun newImageLoader(context: PlatformContext): ImageLoader {
-    val cacheSize =
+    val rawCacheSize =
       cachedCoilCacheSize
         ?: runBlocking {
           dataStore.data
@@ -374,10 +374,11 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
                 it[MaxImageCacheSizeKey]
               } catch (e: Exception) {
                 null
-              }) ?: 512
+              }) ?: 200
             }
             .first()
         }
+    val cacheSize = if (rawCacheSize == 0) 0 else rawCacheSize.coerceIn(50, 200)
     return ImageLoader.Builder(this)
       .apply {
         crossfade(true)
@@ -391,6 +392,8 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
         if (cacheSize == 0) {
           diskCachePolicy(CachePolicy.DISABLED)
         } else {
+          diskCachePolicy(CachePolicy.ENABLED)
+          networkCachePolicy(CachePolicy.ENABLED)
           diskCache(
             DiskCache.Builder()
               .directory(cacheDir.resolve("coil"))

@@ -140,6 +140,8 @@ fun StorageSettings(
   var clearDownloads by remember { mutableStateOf(false) }
   var clearCacheDialog by remember { mutableStateOf(false) }
   var clearImageCacheDialog by remember { mutableStateOf(false) }
+  var showOptimizeDialog by remember { mutableStateOf(false) }
+  var downloadedCount by remember { androidx.compose.runtime.mutableIntStateOf(0) }
 
   var showCacheWarningDialog by remember { mutableStateOf(false) }
   var cacheType by remember { mutableStateOf("") }
@@ -198,6 +200,13 @@ fun StorageSettings(
     while (isActive) {
       delay(500)
       downloadCacheSize = tryOrNull { downloadCache.cacheSpace } ?: 0
+    }
+  }
+  LaunchedEffect(database) {
+    try {
+      downloadedCount = database.downloadedSongsByNameAsc().first().size
+    } catch (_: Exception) {
+      downloadedCount = 0
     }
   }
 
@@ -301,6 +310,98 @@ fun StorageSettings(
     )
   }
 
+  if (showOptimizeDialog) {
+    AlertDialog(
+      onDismissRequest = { showOptimizeDialog = false },
+      title = { Text("Optimize Downloaded Songs") },
+      text = {
+        Text(
+          "Choose a lower target bitrate to save storage. Existing downloads will be removed and re-downloaded at the selected quality, and album art will be compressed and deduplicated.",
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            showOptimizeDialog = false
+            coroutineScope.launch(Dispatchers.IO) {
+              val songs = try { database.downloadedSongsByNameAsc().first() } catch (_: Exception) { emptyList() }
+              songs.forEach { song ->
+                echo.music.iad1tya.utils.OfflineArtworkCache.prefetch(
+                  context = context,
+                  albumId = song.album?.id,
+                  artworkUrl = song.album?.thumbnailUrl ?: song.song.thumbnailUrl,
+                )
+                androidx.media3.exoplayer.offline.DownloadService.sendRemoveDownload(
+                  context,
+                  echo.music.iad1tya.playback.ExoDownloadService::class.java,
+                  song.id,
+                  false,
+                )
+                val req =
+                  androidx.media3.exoplayer.offline.DownloadRequest.Builder(
+                      song.id,
+                      song.id.toUri(),
+                    )
+                    .setCustomCacheKey(song.id)
+                    .setData("optimize_128".toByteArray())
+                    .build()
+                androidx.media3.exoplayer.offline.DownloadService.sendAddDownload(
+                  context,
+                  echo.music.iad1tya.playback.ExoDownloadService::class.java,
+                  req,
+                  false,
+                )
+              }
+            }
+            Toast.makeText(context, "Optimizing downloads (~128kbps)…", Toast.LENGTH_SHORT).show()
+          },
+        ) {
+          Text("Normal (~128kbps)")
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = {
+            showOptimizeDialog = false
+            coroutineScope.launch(Dispatchers.IO) {
+              val songs = try { database.downloadedSongsByNameAsc().first() } catch (_: Exception) { emptyList() }
+              songs.forEach { song ->
+                echo.music.iad1tya.utils.OfflineArtworkCache.prefetch(
+                  context = context,
+                  albumId = song.album?.id,
+                  artworkUrl = song.album?.thumbnailUrl ?: song.song.thumbnailUrl,
+                )
+                androidx.media3.exoplayer.offline.DownloadService.sendRemoveDownload(
+                  context,
+                  echo.music.iad1tya.playback.ExoDownloadService::class.java,
+                  song.id,
+                  false,
+                )
+                val req =
+                  androidx.media3.exoplayer.offline.DownloadRequest.Builder(
+                      song.id,
+                      song.id.toUri(),
+                    )
+                    .setCustomCacheKey(song.id)
+                    .setData("optimize_64".toByteArray())
+                    .build()
+                androidx.media3.exoplayer.offline.DownloadService.sendAddDownload(
+                  context,
+                  echo.music.iad1tya.playback.ExoDownloadService::class.java,
+                  req,
+                  false,
+                )
+              }
+            }
+            Toast.makeText(context, "Optimizing downloads (~64kbps)…", Toast.LENGTH_SHORT).show()
+          },
+        ) {
+          Text("Low (~64kbps)")
+        }
+      },
+    )
+  }
+
   Column(
     Modifier.windowInsetsPadding(
         LocalPlayerAwareWindowInsets.current.only(WindowInsetsSides.Horizontal),
@@ -325,7 +426,31 @@ fun StorageSettings(
             isHighlighted = (highlightKey == stringResource(R.string.downloaded_songs)),
             icon = painterResource(R.drawable.storage),
             title = { Text(stringResource(R.string.downloaded_songs)) },
-            description = { Text(text = formatFileSize(downloadCacheSize)) },
+            description = {
+              Text(text = "$downloadedCount songs · ${formatFileSize(downloadCacheSize)}")
+            },
+          ),
+          Material3SettingsItem(
+            icon = painterResource(R.drawable.cached),
+            title = { Text("Stream & Image Cache") },
+            description = {
+              Text(text = "${formatFileSize(playerCacheSize + imageCacheSize)} temporary (tap to clear)")
+            },
+            onClick = {
+              coroutineScope.launch(Dispatchers.IO) {
+                playerCache.keys.forEach { key -> playerCache.removeResource(key) }
+                imageDiskCache.clear()
+              }
+              Toast.makeText(context, "Temporary cache cleared", Toast.LENGTH_SHORT).show()
+            },
+          ),
+          Material3SettingsItem(
+            icon = painterResource(R.drawable.download),
+            title = { Text("Optimize Downloaded Songs") },
+            description = {
+              Text("Re-download tracks at Normal (~128kbps) or Low (~64kbps) to save space")
+            },
+            onClick = { showOptimizeDialog = true },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == stringResource(R.string.clear_all_downloads)),

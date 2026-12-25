@@ -160,13 +160,11 @@ object AppModule {
     @ApplicationContext context: Context,
     databaseProvider: DatabaseProvider,
   ): SimpleCache {
-    val cacheSize = context.dataStore[MaxSongCacheSizeKey] ?: 1024
+    val rawCacheSize = context.dataStore[MaxSongCacheSizeKey] ?: 350
+    val cappedCacheMb = if (rawCacheSize == -1) 350 else rawCacheSize.coerceIn(250, 500)
     return SimpleCache(
       context.filesDir.resolve("exoplayer"),
-      when (cacheSize) {
-        -1 -> NoOpCacheEvictor()
-        else -> com.music.echo.playback.DynamicLruCacheEvictor(cacheSize * 1024 * 1024L)
-      },
+      com.music.echo.playback.DynamicLruCacheEvictor(cappedCacheMb * 1024 * 1024L),
       databaseProvider,
     )
   }
