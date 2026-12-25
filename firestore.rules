@@ -1,0 +1,74 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isChatParticipant(chatId) {
+      return isSignedIn() && (
+        request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participants ||
+        chatId.matches('.*' + request.auth.uid + '.*')
+      );
+    }
+
+    // Users: any signed-in user can read/search profiles and live listening status;
+    // only the owner can create or edit their own profile.
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create, update: if isOwner(uid);
+      allow delete: if false;
+    }
+
+    // Friend requests: readable by sender or recipient; created by sender;
+    // updated (accepted/rejected) by recipient.
+    match /friendRequests/{requestId} {
+      allow read: if isSignedIn() && (
+        resource.data.fromUid == request.auth.uid ||
+        resource.data.toUid == request.auth.uid
+      );
+      allow create: if isSignedIn() &&
+        request.resource.data.fromUid == request.auth.uid &&
+        request.resource.data.status == 'pending';
+      allow update: if isSignedIn() && (
+        resource.data.toUid == request.auth.uid ||
+        resource.data.fromUid == request.auth.uid
+      );
+      allow delete: if false;
+    }
+
+    // Friends list: users read their own list; signed-in users can write
+    // symmetric friendship entries and profile updates when updating their handle/name.
+    match /friends/{uid}/list/{friendUid} {
+      allow read: if isOwner(uid);
+      allow write: if isSignedIn() && (
+        request.auth.uid == uid ||
+        request.auth.uid == friendUid
+      );
+    }
+
+    // 1-on-1 Chats (deterministic chatId = sorted uid1_uid2)
+    match /chats/{chatId} {
+      allow read: if isSignedIn() && (
+        resource == null ||
+        request.auth.uid in resource.data.participants ||
+        chatId.matches('.*' + request.auth.uid + '.*')
+      );
+      allow create, update: if isSignedIn() &&
+        request.auth.uid in request.resource.data.participants;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isChatParticipant(chatId);
+        allow create: if isChatParticipant(chatId) &&
+          request.resource.data.senderId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+  }
+}
