@@ -778,21 +778,31 @@ suspend fun checkForUpdate(
         val formattedReleaseDate = formatGitHubDate(publishedAt)
         val assets = targetRelease.getJSONArray("assets")
 
-        var apkSizeInMB = ""
-        var apkDownloadUrl = ""
+        val supportsArm64 = android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a")
+        var arm64Url = ""
+        var arm64SizeMB = ""
+        var fallbackUrl = ""
+        var fallbackSizeMB = ""
+
         for (j in 0 until assets.length()) {
           val asset = assets.getJSONObject(j)
           val assetName = asset.getString("name")
-          if (
-            assetName.endsWith(".apk", ignoreCase = true) &&
-              !assetName.lowercase().contains("debug")
-          ) {
-            val apkSizeInBytes = asset.getLong("size")
-            apkSizeInMB = String.format("%.1f", apkSizeInBytes / (1024.0 * 1024.0))
-            apkDownloadUrl = asset.getString("browser_download_url")
-            break
+          val lowerName = assetName.lowercase()
+          if (lowerName.endsWith(".apk") && !lowerName.contains("debug")) {
+            val sizeMB = String.format("%.1f", asset.getLong("size") / (1024.0 * 1024.0))
+            val url = asset.getString("browser_download_url")
+            if (lowerName.contains("arm64-v8a")) {
+              arm64Url = url
+              arm64SizeMB = sizeMB
+            } else if (fallbackUrl.isEmpty()) {
+              fallbackUrl = url
+              fallbackSizeMB = sizeMB
+            }
           }
         }
+
+        val apkDownloadUrl = if (supportsArm64 && arm64Url.isNotEmpty()) arm64Url else fallbackUrl
+        val apkSizeInMB = if (supportsArm64 && arm64Url.isNotEmpty()) arm64SizeMB else fallbackSizeMB
 
         if (apkDownloadUrl.isNotEmpty()) {
           withContext(Dispatchers.Main) {

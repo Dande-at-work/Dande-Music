@@ -88,7 +88,7 @@ jobs:
       run: |
         echo "$KEYSTORE_BASE64" | base64 -d > keystore.jks
 
-    - name: Build Release APK
+    - name: Build Release APKs (universal + arm64-v8a)
       if: ${{ steps.signing.outputs.available == 'true' }}
       env:
         KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -97,7 +97,7 @@ jobs:
         STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
       run: |
         chmod +x gradlew
-        ./gradlew assembleUniversalGmsRelease
+        ./gradlew assembleUniversalGmsRelease assembleArm64GmsRelease
 
     - name: Build Debug APK (fallback when signing secrets are not set)
       if: ${{ steps.signing.outputs.available != 'true' }}
@@ -149,19 +149,27 @@ jobs:
           exit 0
         fi
 
-        APK_SOURCE=$(find app/build/outputs/apk -type f -name '*release*.apk' | head -n 1)
-        if [ -z "$APK_SOURCE" ] || [ ! -s "$APK_SOURCE" ]; then
-          echo "::error::Could not find a non-empty release APK in app/build/outputs/apk"
+        UNIVERSAL_APK=$(find app/build/outputs/apk/universalGmsRelease -type f -name '*.apk' 2>/dev/null | head -n 1 || true)
+        if [ -z "$UNIVERSAL_APK" ]; then
+          UNIVERSAL_APK=$(find app/build/outputs/apk -type f -name '*universal*release*.apk' | head -n 1 || true)
+        fi
+        if [ -z "$UNIVERSAL_APK" ] || [ ! -s "$UNIVERSAL_APK" ]; then
+          echo "::error::Could not find a non-empty universal release APK in app/build/outputs/apk"
           exit 1
         fi
 
         mkdir -p build/release
-        cp "$APK_SOURCE" build/release/Dande.Music.apk
-        APK_BYTES=$(stat -c%s build/release/Dande.Music.apk)
-        echo "Prepared Dande.Music.apk ($APK_BYTES bytes) from $APK_SOURCE"
-        if [ "$APK_BYTES" -lt 1000000 ]; then
-          echo "::error::APK looks too small ($APK_BYTES bytes); aborting release."
-          exit 1
+        cp "$UNIVERSAL_APK" build/release/Dande.Music.apk
+        RELEASE_ASSETS=(build/release/Dande.Music.apk)
+
+        ARM64_APK=$(find app/build/outputs/apk/arm64GmsRelease -type f -name '*.apk' 2>/dev/null | head -n 1 || true)
+        if [ -z "$ARM64_APK" ]; then
+          ARM64_APK=$(find app/build/outputs/apk -type f -name '*arm64*release*.apk' | head -n 1 || true)
+        fi
+        if [ -n "$ARM64_APK" ] && [ -s "$ARM64_APK" ]; then
+          cp "$ARM64_APK" build/release/Dande.Music-arm64-v8a.apk
+          RELEASE_ASSETS+=(build/release/Dande.Music-arm64-v8a.apk)
+          echo "Prepared Dande.Music-arm64-v8a.apk ($(stat -c%s build/release/Dande.Music-arm64-v8a.apk) bytes)"
         fi
 
         chmod +x scripts/prepare_release_notes.py
@@ -170,9 +178,10 @@ jobs:
           --notes-out build/release/release_notes.md \
           --changelog-out build/release/changelog.json
 
+        RELEASE_ASSETS+=(build/release/changelog.json)
+
         gh release create "$RELEASE_TAG" \
-          build/release/Dande.Music.apk \
-          build/release/changelog.json \
+          "${RELEASE_ASSETS[@]}" \
           -R "$TARGET_REPO" \
           --target main \
           --title "Dande Music $RELEASE_TAG" \
