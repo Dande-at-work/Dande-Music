@@ -70,5 +70,11 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     }
+
+    // Listen Together Room Chat (rooms/{roomCode}/messages)
+    match /rooms/{roomCode}/messages/{messageId} {
+      allow read, create: if isSignedIn();
+      allow update, delete: if false;
+    }
   }
 }
