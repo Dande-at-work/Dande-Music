@@ -55,14 +55,28 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.layout.ContentScale
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
+import coil3.compose.AsyncImage
+import com.music.innertube.models.WatchEndpoint
+import echo.music.iad1tya.LocalListenTogetherManager
 import echo.music.iad1tya.LocalPlayerAwareWindowInsets
+import echo.music.iad1tya.LocalPlayerConnection
 import echo.music.iad1tya.R
+import echo.music.iad1tya.playback.queues.YouTubeQueue
 import echo.music.iad1tya.social.FriendEntry
 import echo.music.iad1tya.social.FriendRequest
 import echo.music.iad1tya.social.SocialUser
 import echo.music.iad1tya.social.SocialViewModel
+import echo.music.iad1tya.social.formatLastActive
+import echo.music.iad1tya.social.generateFriendCode
 import echo.music.iad1tya.ui.theme.isNothingTheme
 import echo.music.iad1tya.ui.theme.nothing
 import java.net.URLEncoder
@@ -139,10 +153,19 @@ fun FriendsAndChatsScreen(
               color = textPrimary,
             )
             currentUser?.let { u ->
+              val code = u.friendCode.ifBlank { generateFriendCode(u.uid) }
               Text(
-                text = "@${u.handle}",
+                text = "@${u.handle} · Code: $code",
                 style = MaterialTheme.typography.labelMedium,
                 color = textSecondary,
+                modifier =
+                  Modifier.clickable {
+                    val clipboard =
+                      context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                        as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Friend Code", code))
+                    Toast.makeText(context, "Copied Friend Code: $code", Toast.LENGTH_SHORT).show()
+                  },
               )
             }
           }
@@ -282,7 +305,7 @@ fun FriendsAndChatsScreen(
                     searchQuery = it
                     viewModel.searchUsers(it)
                   },
-                  placeholder = { Text("Search by @handle…") },
+                  placeholder = { Text("Search by @handle or Friend Code…") },
                   singleLine = true,
                   shape = RoundedCornerShape(16.dp),
                   modifier = Modifier.fillMaxWidth(),
@@ -334,7 +357,7 @@ fun FriendsAndChatsScreen(
 
               item {
                 Text(
-                  text = "Friends (${friends.size})",
+                  text = "Friends Activity (${friends.size})",
                   style = MaterialTheme.typography.labelLarge,
                   color = textSecondary,
                 )
@@ -343,13 +366,15 @@ fun FriendsAndChatsScreen(
               if (friends.isEmpty()) {
                 item {
                   Text(
-                    text = "No friends yet. Search by @handle above to add someone.",
+                    text = "No friends yet. Search by @handle or Friend Code above to add someone.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = textSecondary,
                   )
                 }
               } else {
                 items(friends, key = { it.friendUid }) { friend ->
+                  val playerConnection = LocalPlayerConnection.current
+                  val listenTogetherManager = LocalListenTogetherManager.current
                   FriendRow(
                     friend = friend,
                     cardColor = cardColor,
@@ -360,6 +385,19 @@ fun FriendsAndChatsScreen(
                     onClick = {
                       val encodedName = URLEncoder.encode(friend.displayName.ifBlank { friend.handle }, "UTF-8")
                       navController.navigate("social/chat/${friend.friendUid}/$encodedName")
+                    },
+                    onPlayTrack = { videoId ->
+                      if (videoId.isNotBlank()) {
+                        playerConnection?.playQueue(
+                          YouTubeQueue(endpoint = WatchEndpoint(videoId = videoId)),
+                        )
+                      }
+                    },
+                    onJoinRoom = { roomCode ->
+                      val myName = currentUser?.displayName?.ifBlank { currentUser?.handle } ?: "Listener"
+                      listenTogetherManager?.connect()
+                      listenTogetherManager?.joinRoom(roomCode, myName)
+                      navController.navigate("listen_together_from_topbar")
                     },
                   )
                 }
@@ -645,65 +683,197 @@ private fun FriendRow(
   textPrimary: Color,
   textSecondary: Color,
   onClick: () -> Unit,
+  onPlayTrack: (String) -> Unit,
+  onJoinRoom: (String) -> Unit,
 ) {
+  val isListening = friend.isActivelyListening
+  val roomCode = friend.roomCode?.takeIf { it.isNotBlank() }
+  val title = friend.effectiveTitle
+  val artist = friend.effectiveArtist
+  val thumb = friend.effectiveThumbnail
+  val videoId = friend.currentTrack?.videoId.orEmpty()
+
   Surface(
     color = cardColor,
     border = cardBorder,
     shape = RoundedCornerShape(18.dp),
     modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
   ) {
-    Row(
-      modifier = Modifier.padding(14.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Box(modifier = Modifier.size(44.dp)) {
-        Box(
-          modifier =
-            Modifier.fillMaxSize()
-              .clip(CircleShape)
-              .background(accentColor.copy(alpha = 0.16f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Text(
-            text = friend.displayName.ifBlank { friend.handle }.take(1).uppercase(),
-            fontWeight = FontWeight.Bold,
-            color = accentColor,
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.size(44.dp)) {
+          Box(
+            modifier =
+              Modifier.fillMaxSize()
+                .clip(CircleShape)
+                .background(accentColor.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Text(
+              text = friend.displayName.ifBlank { friend.handle }.take(1).uppercase(),
+              fontWeight = FontWeight.Bold,
+              color = accentColor,
+            )
+          }
+          Box(
+            modifier =
+              Modifier.size(12.dp)
+                .align(Alignment.BottomEnd)
+                .clip(CircleShape)
+                .background(
+                  when {
+                    isListening -> Color(0xFF22C55E)
+                    friend.isOnline -> Color(0xFFF59E0B)
+                    else -> Color(0xFF6B7280)
+                  },
+                ),
           )
         }
-        Box(
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = friend.displayName.ifBlank { friend.handle },
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          Text(
+            text =
+              if (isListening) "Listening now"
+              else formatLastActive(friend.effectiveUpdatedAt),
+            style = MaterialTheme.typography.bodySmall,
+            color = if (isListening) Color(0xFF22C55E) else textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        if (isListening) {
+          AnimatedEqualizerBars(color = accentColor)
+          Spacer(Modifier.width(10.dp))
+        }
+        Icon(
+          painter = painterResource(R.drawable.chat_msg),
+          contentDescription = "Chat",
+          tint = textSecondary,
+          modifier = Modifier.size(20.dp),
+        )
+      }
+
+      if (isListening && title.isNotBlank()) {
+        Surface(
+          color = accentColor.copy(alpha = 0.10f),
+          shape = RoundedCornerShape(12.dp),
           modifier =
-            Modifier.size(12.dp)
-              .align(Alignment.BottomEnd)
-              .clip(CircleShape)
-              .background(if (friend.isOnline) Color(0xFF22C55E) else Color(0xFF6B7280)),
-        )
+            Modifier.fillMaxWidth().clickable(enabled = videoId.isNotBlank()) {
+              onPlayTrack(videoId)
+            },
+        ) {
+          Row(
+            modifier = Modifier.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            if (thumb.isNotBlank()) {
+              AsyncImage(
+                model = thumb,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)),
+              )
+            } else {
+              Box(
+                modifier =
+                  Modifier.size(42.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accentColor.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  painter = painterResource(R.drawable.music_note),
+                  contentDescription = null,
+                  tint = accentColor,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (artist.isNotBlank()) "Listening to $title — $artist" else "Listening to $title",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+              if (videoId.isNotBlank()) {
+                Text(
+                  text = "Tap to play",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = accentColor,
+                )
+              }
+            }
+          }
+        }
       }
-      Spacer(Modifier.width(12.dp))
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = friend.displayName.ifBlank { friend.handle },
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = textPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        val subtitle =
-          friend.currentTrack?.let { "Listening to ${it.title}" }
-            ?: "@${friend.handle}"
-        Text(
-          text = subtitle,
-          style = MaterialTheme.typography.bodySmall,
-          color = if (friend.currentTrack != null) accentColor else textSecondary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+
+      if (roomCode != null) {
+        Button(
+          onClick = { onJoinRoom(roomCode) },
+          shape = RoundedCornerShape(999.dp),
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = accentColor,
+              contentColor = Color.White,
+            ),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = "Join Room · $roomCode",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+          )
+        }
       }
-      Icon(
-        painter = painterResource(R.drawable.chat_msg),
-        contentDescription = "Chat",
-        tint = textSecondary,
-        modifier = Modifier.size(20.dp),
+    }
+  }
+}
+
+@Composable
+private fun AnimatedEqualizerBars(color: Color) {
+  val transition = rememberInfiniteTransition(label = "eqBars")
+  val h1 by transition.animateFloat(
+    initialValue = 0.35f,
+    targetValue = 1f,
+    animationSpec = infiniteRepeatable(tween(420, easing = LinearEasing), RepeatMode.Reverse),
+    label = "bar1",
+  )
+  val h2 by transition.animateFloat(
+    initialValue = 1f,
+    targetValue = 0.3f,
+    animationSpec = infiniteRepeatable(tween(520, easing = LinearEasing), RepeatMode.Reverse),
+    label = "bar2",
+  )
+  val h3 by transition.animateFloat(
+    initialValue = 0.45f,
+    targetValue = 0.95f,
+    animationSpec = infiniteRepeatable(tween(380, easing = LinearEasing), RepeatMode.Reverse),
+    label = "bar3",
+  )
+  Row(
+    modifier = Modifier.height(16.dp),
+    horizontalArrangement = Arrangement.spacedBy(2.dp),
+    verticalAlignment = Alignment.Bottom,
+  ) {
+    listOf(h1, h2, h3).forEach { frac ->
+      Box(
+        modifier =
+          Modifier.width(3.dp)
+            .height((16 * frac).dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(color),
       )
     }
   }

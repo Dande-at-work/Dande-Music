@@ -40,7 +40,14 @@ data class SocialUser(
   val handle: String = "",
   val displayName: String = "",
   val photoUrl: String? = null,
+  val friendCode: String = "",
   val isOnline: Boolean = false,
+  val isPlaying: Boolean = false,
+  val songTitle: String = "",
+  val artist: String = "",
+  val thumbnailUrl: String = "",
+  val roomCode: String? = null,
+  val updatedAt: Long = 0L,
   val currentTrack: SocialTrack? = null,
   val fcmToken: String? = null,
 )
@@ -65,10 +72,61 @@ data class FriendEntry(
   val friendUid: String = "",
   val handle: String = "",
   val displayName: String = "",
+  val friendCode: String = "",
   val addedAt: Timestamp? = null,
   val isOnline: Boolean = false,
+  val isPlaying: Boolean = false,
+  val songTitle: String = "",
+  val artist: String = "",
+  val thumbnailUrl: String = "",
+  val roomCode: String? = null,
+  val updatedAt: Long = 0L,
   val currentTrack: SocialTrack? = null,
-)
+) {
+  val effectiveTitle: String
+    get() = songTitle.ifBlank { currentTrack?.title.orEmpty() }
+
+  val effectiveArtist: String
+    get() = artist.ifBlank { currentTrack?.artist.orEmpty() }
+
+  val effectiveThumbnail: String
+    get() = thumbnailUrl.ifBlank { currentTrack?.thumbnailUrl.orEmpty() }
+
+  val effectiveUpdatedAt: Long
+    get() = if (updatedAt > 0L) updatedAt else currentTrack?.updatedAt ?: 0L
+
+  val isActivelyListening: Boolean
+    get() {
+      if (!isPlaying || effectiveTitle.isBlank()) return false
+      val ts = effectiveUpdatedAt
+      if (ts <= 0L) return true
+      return (System.currentTimeMillis() - ts) <= 5L * 60L * 1000L
+    }
+}
+
+fun generateFriendCode(uid: String): String {
+  val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+  val hash = uid.hashCode().toUInt()
+  var value = hash.toLong()
+  return buildString(6) {
+    repeat(6) {
+      append(chars[(value % chars.size).toInt()])
+      value = value / chars.size + 7L
+    }
+  }
+}
+
+fun formatLastActive(updatedAtMs: Long): String {
+  if (updatedAtMs <= 0L) return "Idle"
+  val diffMs = (System.currentTimeMillis() - updatedAtMs).coerceAtLeast(0L)
+  val mins = diffMs / 60_000L
+  return when {
+    mins < 1L -> "Idle"
+    mins < 60L -> "Last active ${mins}m ago"
+    mins < 24L * 60L -> "Last active ${mins / 60L}h ago"
+    else -> "Last active ${mins / (24L * 60L)}d ago"
+  }
+}
 
 data class ChatSummary(
   val chatId: String = "",

@@ -64,9 +64,14 @@ constructor(
       reqs.size + unread
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
+  val hasActiveListeningFriend: StateFlow<Boolean> =
+    combine(_friends) { (list) -> list.any { it.isActivelyListening } }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
   private var userObserversJob: Job? = null
   private var chatMessagesJob: Job? = null
   private var lastSyncedVideoId: String? = null
+  private var lastSyncedPresenceKey: String? = null
 
   init {
     repository.currentUid?.let { startObservingUser(it) }
@@ -251,6 +256,30 @@ constructor(
     lastSyncedVideoId = newId
     viewModelScope.launch {
       repository.updateCurrentTrack(track)
+    }
+  }
+
+  fun syncPresence(
+    isPlaying: Boolean,
+    songTitle: String,
+    artist: String,
+    thumbnailUrl: String,
+    videoId: String?,
+    roomCode: String?,
+  ) {
+    if (_uid.value == null || _needsOnboarding.value) return
+    val key = "$isPlaying|$videoId|$songTitle|$artist|$roomCode"
+    if (key == lastSyncedPresenceKey) return
+    lastSyncedPresenceKey = key
+    viewModelScope.launch {
+      repository.updatePresence(
+        isPlaying = isPlaying,
+        songTitle = songTitle,
+        artist = artist,
+        thumbnailUrl = thumbnailUrl,
+        videoId = videoId,
+        roomCode = roomCode,
+      )
     }
   }
 

@@ -1192,6 +1192,26 @@ class MainActivity : ComponentActivity() {
 
         val mediaMetadata by
           playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
+        val socialViewModel: echo.music.iad1tya.social.SocialViewModel =
+          androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+        val hasActiveListeningFriend by socialViewModel.hasActiveListeningFriend.collectAsState()
+        val isPlayerPlaying by
+          playerConnection?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
+        val listenRoomState by
+          listenTogetherManager?.roomState?.collectAsState() ?: remember { mutableStateOf(null) }
+
+        LaunchedEffect(mediaMetadata, isPlayerPlaying, listenRoomState?.roomCode) {
+          val meta = mediaMetadata
+          socialViewModel.syncPresence(
+            isPlaying = isPlayerPlaying && meta != null,
+            songTitle = meta?.title.orEmpty(),
+            artist = meta?.artists?.joinToString(", ") { it.name }.orEmpty(),
+            thumbnailUrl = meta?.thumbnailUrl.orEmpty(),
+            videoId = meta?.id,
+            roomCode = listenRoomState?.roomCode,
+          )
+        }
+
         val hasDockedPlayerAccessory =
           useFloatingNavBar && mediaMetadata != null && !showRail && shouldShowNavigationBar
 
@@ -1551,6 +1571,24 @@ class MainActivity : ComponentActivity() {
                           painter = painterResource(R.drawable.stats),
                           contentDescription = stringResource(R.string.stats),
                         )
+                      }
+                      IconButton(onClick = { navController.navigate("social/friends") }) {
+                        Box(contentAlignment = Alignment.Center) {
+                          Icon(
+                            painter = painterResource(R.drawable.group),
+                            contentDescription = "Friends",
+                          )
+                          if (hasActiveListeningFriend) {
+                            Box(
+                              modifier =
+                                Modifier.align(Alignment.TopEnd)
+                                  .offset(x = 2.dp, y = (-2).dp)
+                                  .size(8.dp)
+                                  .clip(CircleShape)
+                                  .background(Color(0xFF22C55E)),
+                            )
+                          }
+                        }
                       }
                       if (listenTogetherInTopBar) {
                         IconButton(

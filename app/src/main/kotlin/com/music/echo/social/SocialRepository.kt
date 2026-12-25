@@ -92,12 +92,14 @@ constructor(
     if (!isHandleAvailable(handle, excludeUid = uid)) {
       error("@$handle is already taken")
     }
+    val code = generateFriendCode(uid)
     val user =
       SocialUser(
         uid = uid,
         handle = handle,
         displayName = displayName.trim(),
         photoUrl = photoUrl ?: auth.currentUser?.photoUrl?.toString(),
+        friendCode = code,
         isOnline = true,
       )
     val data =
@@ -106,6 +108,7 @@ constructor(
         "handle" to user.handle,
         "displayName" to user.displayName,
         "photoUrl" to user.photoUrl,
+        "friendCode" to user.friendCode,
         "isOnline" to true,
       )
     usersCol().document(uid).set(data, SetOptions.merge()).await()
@@ -131,7 +134,7 @@ constructor(
       val batch = firestore.batch()
       batch.set(
         usersCol().document(uid),
-        mapOf("handle" to handle, "displayName" to cleanName),
+        mapOf("handle" to handle, "displayName" to cleanName, "friendCode" to generateFriendCode(uid)),
         SetOptions.merge(),
       )
       for (doc in myFriendsSnap.documents) {
@@ -166,21 +169,72 @@ constructor(
     }
   }
 
+  suspend fun updatePresence(
+    isPlaying: Boolean,
+    songTitle: String,
+    artist: String,
+    thumbnailUrl: String,
+    videoId: String?,
+    roomCode: String?,
+  ) {
+    val uid = currentUid ?: return
+    val track =
+      if (!videoId.isNullOrBlank() || songTitle.isNotBlank()) {
+        SocialTrack(
+          title = songTitle,
+          artist = artist,
+          thumbnailUrl = thumbnailUrl,
+          videoId = videoId.orEmpty(),
+          updatedAt = System.currentTimeMillis(),
+        )
+      } else {
+        null
+      }
+    runCatching {
+      val payload =
+        hashMapOf<String, Any?>(
+          "isOnline" to true,
+          "isPlaying" to isPlaying,
+          "songTitle" to songTitle,
+          "artist" to artist,
+          "thumbnailUrl" to thumbnailUrl,
+          "roomCode" to roomCode?.takeIf { it.isNotBlank() },
+          "currentTrack" to track?.toMap(),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      usersCol().document(uid).set(payload, SetOptions.merge()).await()
+    }
+  }
+
   // ---------------- Search & Friend Requests ----------------
 
   suspend fun searchUsersByHandle(rawQuery: String): List<SocialUser> {
-    val prefix = normalizeHandle(rawQuery)
-    if (prefix.isEmpty()) return emptyList()
+    val trimmed = rawQuery.trim()
+    val prefix = normalizeHandle(trimmed)
+    val upperCode = trimmed.uppercase()
+    if (prefix.isEmpty() && upperCode.isEmpty()) return emptyList()
     val myUid = currentUid
-    val snap =
-      usersCol()
-        .orderBy("handle")
-        .startAt(prefix)
-        .endAt(prefix + "\uf8ff")
-        .limit(20)
-        .get()
-        .await()
-    return snap.documents.mapNotNull { it.toSocialUser() }.filter { it.uid != myUid }
+    val results = linkedMapOf<String, SocialUser>()
+    if (prefix.isNotEmpty()) {
+      val snap =
+        usersCol()
+          .orderBy("handle")
+          .startAt(prefix)
+          .endAt(prefix + "\uf8ff")
+          .limit(20)
+          .get()
+          .await()
+      snap.documents.mapNotNull { it.toSocialUser() }.filter { it.uid != myUid }.forEach {
+        results[it.uid] = it
+      }
+    }
+    if (upperCode.length == 6 && upperCode.all { it.isLetterOrDigit() }) {
+      val codeSnap = usersCol().whereEqualTo("friendCode", upperCode).limit(5).get().await()
+      codeSnap.documents.mapNotNull { it.toSocialUser() }.filter { it.uid != myUid }.forEach {
+        results[it.uid] = it
+      }
+    }
+    return results.values.toList()
   }
 
   suspend fun sendFriendRequest(toUser: SocialUser): Result<Unit> = runCatching {
@@ -278,7 +332,13 @@ constructor(
     val entries = linkedMapOf<String, FriendEntry>()
 
     fun emit() {
-      trySend(entries.values.sortedByDescending { it.isOnline })
+      trySend(
+        entries.values.sortedWith(
+          compareByDescending<FriendEntry> { it.isActivelyListening }
+            .thenByDescending { !it.roomCode.isNullOrBlank() }
+            .thenByDescending { it.isOnline },
+        ),
+      )
     }
 
     val listReg =
@@ -323,7 +383,14 @@ constructor(
                     cur.copy(
                       handle = u.handle.ifBlank { cur.handle },
                       displayName = u.displayName.ifBlank { cur.displayName },
+                      friendCode = u.friendCode,
                       isOnline = u.isOnline,
+                      isPlaying = u.isPlaying,
+                      songTitle = u.songTitle,
+                      artist = u.artist,
+                      thumbnailUrl = u.thumbnailUrl,
+                      roomCode = u.roomCode,
+                      updatedAt = u.updatedAt,
                       currentTrack = u.currentTrack,
                     )
                   emit()
@@ -483,13 +550,22 @@ constructor(
   }
 
   private fun com.google.firebase.firestore.DocumentSnapshot.toSocialUser(): SocialUser {
+    val track = SocialTrack.fromMap(get("currentTrack") as? Map<*, *>)
+    val updatedTs = getTimestamp("updatedAt")?.toDate()?.time ?: (getLong("updatedAt") ?: track?.updatedAt ?: 0L)
     return SocialUser(
       uid = getString("uid") ?: id,
       handle = getString("handle") ?: "",
       displayName = getString("displayName") ?: "",
       photoUrl = getString("photoUrl"),
+      friendCode = getString("friendCode") ?: generateFriendCode(id),
       isOnline = getBoolean("isOnline") ?: false,
-      currentTrack = SocialTrack.fromMap(get("currentTrack") as? Map<*, *>),
+      isPlaying = getBoolean("isPlaying") ?: false,
+      songTitle = getString("songTitle") ?: track?.title.orEmpty(),
+      artist = getString("artist") ?: track?.artist.orEmpty(),
+      thumbnailUrl = getString("thumbnailUrl") ?: track?.thumbnailUrl.orEmpty(),
+      roomCode = getString("roomCode"),
+      updatedAt = updatedTs,
+      currentTrack = track,
       fcmToken = getString("fcmToken"),
     )
   }
