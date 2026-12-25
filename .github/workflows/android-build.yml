@@ -97,7 +97,8 @@ jobs:
         STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
       run: |
         chmod +x gradlew
-        ./gradlew assembleUniversalGmsRelease assembleArm64GmsRelease
+        ./gradlew assembleUniversalGmsRelease --max-workers=2 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvm.options="-Xmx4g"
+        ./gradlew assembleArm64GmsRelease --max-workers=2 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvm.options="-Xmx4g"
 
     - name: Build Debug APK (fallback when signing secrets are not set)
       if: ${{ steps.signing.outputs.available != 'true' }}
