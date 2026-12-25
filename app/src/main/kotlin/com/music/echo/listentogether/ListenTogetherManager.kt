@@ -133,6 +133,8 @@ constructor(
 
   private val _chatMessages = MutableStateFlow<List<ChatMessagePayload>>(emptyList())
   val chatMessages = _chatMessages
+  private var chatListenerReg: ListenerRegistration? = null
+  private var activeChatRoomCode: String? = null
 
   private val playerListener =
     object : Player.Listener {
