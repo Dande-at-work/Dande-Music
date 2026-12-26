@@ -77,6 +77,7 @@ fun CommentTogetherScreen(navController: NavController) {
   val isNothing = MaterialTheme.isNothingTheme
   val nothingTokens = MaterialTheme.nothing
   val bgColor = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.surface
+  val bottomInset = windowInsets.asPaddingValues().calculateBottomPadding()
 
   Scaffold(
     containerColor = bgColor,
@@ -112,7 +113,12 @@ fun CommentTogetherScreen(navController: NavController) {
       )
     },
     bottomBar = {
-      Column(modifier = Modifier.fillMaxWidth().imePadding().padding(16.dp)) {
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .imePadding()
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 16.dp),
+      ) {
         AnimatedVisibility(
           visible = replyingTo != null,
           enter = expandVertically() + fadeIn(),
@@ -187,7 +193,13 @@ fun CommentTogetherScreen(navController: NavController) {
         LazyColumn(
           state = lazyListState,
           modifier = Modifier.fillMaxSize(),
-          contentPadding = PaddingValues(16.dp),
+          contentPadding =
+            PaddingValues(
+              start = 16.dp,
+              end = 16.dp,
+              top = 16.dp,
+              bottom = bottomInset + 16.dp,
+            ),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
           itemsIndexed(
