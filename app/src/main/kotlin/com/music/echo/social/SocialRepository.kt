@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -290,10 +291,11 @@ constructor(
       }.getOrNull()
     }
 
-  fun observeUser(uid: String): Flow<SocialUser?> = flow {
-    emit(getUser(uid))
-    launchRefreshLoop("profiles") { emit(getUser(uid)) }
-  }
+  fun observeUser(uid: String): Flow<SocialUser?> =
+    flow {
+      emit(getUser(uid))
+      launchRefreshLoop("profiles") { emit(getUser(uid)) }
+    }.flowOn(Dispatchers.IO)
 
   suspend fun isHandleAvailable(rawHandle: String, excludeUid: String? = null): Boolean =
     withContext(Dispatchers.IO) {
@@ -540,10 +542,11 @@ constructor(
     }
   }
 
-  fun observeIncomingRequests(uid: String): Flow<List<FriendRequest>> = flow {
-    emit(loadIncomingRequests(uid))
-    launchRefreshLoop("friendships") { emit(loadIncomingRequests(uid)) }
-  }
+  fun observeIncomingRequests(uid: String): Flow<List<FriendRequest>> =
+    flow {
+      emit(loadIncomingRequests(uid))
+      launchRefreshLoop("friendships") { emit(loadIncomingRequests(uid)) }
+    }.flowOn(Dispatchers.IO)
 
   suspend fun acceptFriendRequest(request: FriendRequest): Result<Unit> =
     withContext(Dispatchers.IO) {
@@ -609,10 +612,11 @@ constructor(
       )
   }
 
-  fun observeFriends(uid: String): Flow<List<FriendEntry>> = flow {
-    emit(loadFriends(uid))
-    launchRefreshLoop("friendships", "profiles") { emit(loadFriends(uid)) }
-  }
+  fun observeFriends(uid: String): Flow<List<FriendEntry>> =
+    flow {
+      emit(loadFriends(uid))
+      launchRefreshLoop("friendships", "profiles") { emit(loadFriends(uid)) }
+    }.flowOn(Dispatchers.IO)
 
   // ---------------- Direct Messages ----------------
 
@@ -653,10 +657,11 @@ constructor(
     }
   }
 
-  fun observeChats(uid: String): Flow<List<ChatSummary>> = flow {
-    emit(loadChats(uid))
-    launchRefreshLoop("direct_messages") { emit(loadChats(uid)) }
-  }
+  fun observeChats(uid: String): Flow<List<ChatSummary>> =
+    flow {
+      emit(loadChats(uid))
+      launchRefreshLoop("direct_messages") { emit(loadChats(uid)) }
+    }.flowOn(Dispatchers.IO)
 
   private suspend fun loadMessages(chatId: String): List<ChatMessage> {
     val parts = chatId.split("_")
@@ -686,10 +691,11 @@ constructor(
     }
   }
 
-  fun observeMessages(chatId: String): Flow<List<ChatMessage>> = flow {
-    emit(loadMessages(chatId))
-    launchRefreshLoop("direct_messages") { emit(loadMessages(chatId)) }
-  }
+  fun observeMessages(chatId: String): Flow<List<ChatMessage>> =
+    flow {
+      emit(loadMessages(chatId))
+      launchRefreshLoop("direct_messages") { emit(loadMessages(chatId)) }
+    }.flowOn(Dispatchers.IO)
 
   suspend fun markChatRead(chatId: String) =
     withContext(Dispatchers.IO) {

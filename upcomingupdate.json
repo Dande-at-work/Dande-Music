@@ -23,6 +23,7 @@
     "Search: a Top results section with what the search is most likely for, of any kind, then the sections by kind with the most relevant first; results are asked for while typing, so they open ready"
   ],
   "bug_fixes": [
+    "Friends & Direct Messaging: fix crash on opening Friends (NetworkOnMainThreadException) by moving all Supabase REST observe flows onto Dispatchers.IO",
     "Listen Together: fix Room Chat bottom clearance (dynamic navigationBars + MiniPlayerHeight without double-padding), respect allowParticipantControl in FloatingMiniPlayer, route MiniPlayer/Player skip & seek controls through PlayerConnection, and intercept guest playQueue track selection to control the host",
     "Listen Together: fix Room Chat input bar and bottom messages overlapping the floating mini player by applying LocalPlayerAwareWindowInsets bottom inset padding alongside imePadding()",
     "Listen Together: fix participant remote playback control when allowed by the host (hidden raw JSON control relay with pre-mutation guest interception) and eliminate periodic 10-second audio stutters using RTT/serverTime latency compensation, gentle playback speed nudges, and duplicate track reload guards",
