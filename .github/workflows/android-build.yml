@@ -18,8 +18,21 @@ permissions:
 
 jobs:
   build:
-    name: Build & Publish APK
+    name: Build APK (${{ matrix.abi }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - abi: universal
+            task: assembleUniversalGmsRelease
+            artifact_name: Dande-Music-Universal-APK
+          - abi: arm64
+            task: assembleArm64GmsRelease
+            artifact_name: Dande-Music-Arm64-APK
+
+    outputs:
+      signing_available: ${{ steps.signing.outputs.available }}
 
     steps:
     - name: Checkout Repository
@@ -33,7 +46,9 @@ jobs:
       with:
         java-version: '21'
         distribution: 'temurin'
-        cache: gradle
+
+    - name: Set up Gradle Cache
+      uses: gradle/actions/setup-gradle@v4
 
     - name: Set up Python
       uses: actions/setup-python@v5
@@ -88,7 +103,7 @@ jobs:
       run: |
         echo "$KEYSTORE_BASE64" | base64 -d > keystore.jks
 
-    - name: Build Release APKs (universal + arm64-v8a)
+    - name: Build Release APK (${{ matrix.abi }})
       if: ${{ steps.signing.outputs.available == 'true' }}
       env:
         KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -97,11 +112,10 @@ jobs:
         STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
       run: |
         chmod +x gradlew
-        ./gradlew assembleUniversalGmsRelease --max-workers=2 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvm.options="-Xmx4g"
-        ./gradlew assembleArm64GmsRelease --max-workers=2 -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvm.options="-Xmx4g"
+        ./gradlew ${{ matrix.task }} -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g" -Dkotlin.daemon.jvm.options="-Xmx4g"
 
     - name: Build Debug APK (fallback when signing secrets are not set)
-      if: ${{ steps.signing.outputs.available != 'true' }}
+      if: ${{ steps.signing.outputs.available != 'true' && matrix.abi == 'universal' }}
       run: |
         mkdir -p "$HOME/.android"
         keytool -genkeypair \
@@ -115,14 +129,32 @@ jobs:
         chmod +x gradlew
         ./gradlew assembleUniversalFossDebug
 
-    - name: Upload Universal APK artifact
+    - name: Upload APK artifact
+      if: ${{ steps.signing.outputs.available == 'true' || matrix.abi == 'universal' }}
       uses: actions/upload-artifact@v4
       with:
-        name: Dande-Music-Universal-APK
+        name: ${{ matrix.artifact_name }}
         path: app/build/outputs/apk/**/*.apk
 
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: ${{ inputs.release_tag != '' }}
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
     - name: Skip auto-release without signing secrets
-      if: ${{ inputs.release_tag != '' && steps.signing.outputs.available != 'true' }}
+      if: ${{ needs.build.outputs.signing_available != 'true' }}
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         TARGET_REPO: ${{ github.repository }}
@@ -138,8 +170,22 @@ jobs:
         fi
         echo "::warning::Signing secrets missing — release $RELEASE_TAG was NOT published to avoid breaking user updates."
 
+    - name: Download Universal APK artifact
+      if: ${{ needs.build.outputs.signing_available == 'true' }}
+      uses: actions/download-artifact@v4
+      with:
+        name: Dande-Music-Universal-APK
+        path: artifacts/universal
+
+    - name: Download Arm64 APK artifact
+      if: ${{ needs.build.outputs.signing_available == 'true' }}
+      uses: actions/download-artifact@v4
+      with:
+        name: Dande-Music-Arm64-APK
+        path: artifacts/arm64
+
     - name: Publish signed GitHub Release
-      if: ${{ inputs.release_tag != '' && steps.signing.outputs.available == 'true' }}
+      if: ${{ needs.build.outputs.signing_available == 'true' }}
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         TARGET_REPO: ${{ github.repository }}
@@ -150,12 +196,9 @@ jobs:
           exit 0
         fi
 
-        UNIVERSAL_APK=$(find app/build/outputs/apk/universalGmsRelease -type f -name '*.apk' 2>/dev/null | head -n 1 || true)
-        if [ -z "$UNIVERSAL_APK" ]; then
-          UNIVERSAL_APK=$(find app/build/outputs/apk -type f -name '*universal*release*.apk' | head -n 1 || true)
-        fi
+        UNIVERSAL_APK=$(find artifacts/universal -type f -name '*.apk' 2>/dev/null | head -n 1 || true)
         if [ -z "$UNIVERSAL_APK" ] || [ ! -s "$UNIVERSAL_APK" ]; then
-          echo "::error::Could not find a non-empty universal release APK in app/build/outputs/apk"
+          echo "::error::Could not find a non-empty universal release APK in artifacts/universal"
           exit 1
         fi
 
@@ -163,10 +206,7 @@ jobs:
         cp "$UNIVERSAL_APK" build/release/Dande.Music.apk
         RELEASE_ASSETS=(build/release/Dande.Music.apk)
 
-        ARM64_APK=$(find app/build/outputs/apk/arm64GmsRelease -type f -name '*.apk' 2>/dev/null | head -n 1 || true)
-        if [ -z "$ARM64_APK" ]; then
-          ARM64_APK=$(find app/build/outputs/apk -type f -name '*arm64*release*.apk' | head -n 1 || true)
-        fi
+        ARM64_APK=$(find artifacts/arm64 -type f -name '*.apk' 2>/dev/null | head -n 1 || true)
         if [ -n "$ARM64_APK" ] && [ -s "$ARM64_APK" ]; then
           cp "$ARM64_APK" build/release/Dande.Music-arm64-v8a.apk
           RELEASE_ASSETS+=(build/release/Dande.Music-arm64-v8a.apk)
