@@ -1,5 +1,6 @@
 {
   "features": [
+    "Friends & Direct Messaging: migrated to Supabase (Auth, REST, and Realtime) with anonymous sign-ins and a floating top-of-screen in-app message pop-up banner (swipe up to dismiss, tap to jump straight into chat without pausing music)",
     "Android Auto: \"Lossless\" and \"Mix\" after the artist when they apply, a button to turn the Mix on or off for the queue playing, and the radio button next to like so the small player shows it",
     "Local Taste Engine: Offline, account-free algorithmic recommendation engine with skip tracking and taste mix generation",
     "Local Taste Engine (Slice 2): Multi-source Last.fm recommendation pipeline (similar tracks, similar artists, top genres) with 1-hour taste snapshot caching and additive scoring bonuses",
@@ -22,6 +23,7 @@
     "Search: a Top results section with what the search is most likely for, of any kind, then the sections by kind with the most relevant first; results are asked for while typing, so they open ready"
   ],
   "bug_fixes": [
+    "Listen Together: fix Room Chat bottom clearance (dynamic navigationBars + MiniPlayerHeight without double-padding), respect allowParticipantControl in FloatingMiniPlayer, route MiniPlayer/Player skip & seek controls through PlayerConnection, and intercept guest playQueue track selection to control the host",
     "Listen Together: fix Room Chat input bar and bottom messages overlapping the floating mini player by applying LocalPlayerAwareWindowInsets bottom inset padding alongside imePadding()",
     "Listen Together: fix participant remote playback control when allowed by the host (hidden raw JSON control relay with pre-mutation guest interception) and eliminate periodic 10-second audio stutters using RTT/serverTime latency compensation, gentle playback speed nudges, and duplicate track reload guards",
     "Lyrics: fix the crash on every online lyrics search in release builds, where R8 renamed the Rust metadata cleaner's model classes and narrowed a constructor signature so the JNI call failed with NoSuchMethodError; keep com.music.echo.metadata.models intact (#1119, #1128, #1140)",

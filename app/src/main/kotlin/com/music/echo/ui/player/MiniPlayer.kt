@@ -1441,7 +1441,7 @@ private fun MiniPlayerControls(
       enabled = canSkipPrevious && !isListenTogetherGuest,
       onClick =
         if (isListenTogetherGuest) ({})
-        else ({ playerConnection.player.seekToPreviousMediaItem() }),
+        else ({ playerConnection.seekToPrevious() }),
       modifier = Modifier.size(32.dp),
     ) {
       Icon(
@@ -1536,7 +1536,7 @@ private fun MiniPlayerControls(
 
     IconButton(
       enabled = canSkipNext && !isListenTogetherGuest,
-      onClick = if (isListenTogetherGuest) ({}) else ({ playerConnection.player.seekToNext() }),
+      onClick = if (isListenTogetherGuest) ({}) else ({ playerConnection.seekToNext() }),
       modifier = Modifier.size(32.dp),
     ) {
       Icon(

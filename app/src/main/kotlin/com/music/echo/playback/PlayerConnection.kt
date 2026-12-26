@@ -241,6 +241,7 @@ class PlayerConnection(
   var onSkipNext: (() -> Unit)? = null
   var onSeek: ((Long) -> Unit)? = null
   var onGuestPlaybackCommand: ((String, Long?) -> Boolean)? = null
+  var onGuestPlayQueue: ((Queue) -> Boolean)? = null
 
   private var attachedPlayer: Player? = null
 
@@ -301,6 +302,9 @@ class PlayerConnection(
   }
 
   fun playQueue(queue: Queue) {
+    if (!allowInternalSync && onGuestPlayQueue?.invoke(queue) == true) {
+      return
+    }
     if (!playerReadinessFlow.value) {
       Timber.tag(TAG).w("playQueue called before player ready; delegating to service")
     }

@@ -282,6 +282,7 @@ constructor(
       oldConnection?.onRestartSong = null
       oldConnection?.onSeek = null
       oldConnection?.onGuestPlaybackCommand = null
+      oldConnection?.onGuestPlayQueue = null
 
       playerConnection = connection
       refreshSyncCapabilities()
@@ -321,6 +322,10 @@ constructor(
       if (isInRoom && !isHost && allowParticipantControl) {
         { action, position ->
           val now = System.currentTimeMillis()
+          android.util.Log.d(
+            "ListenTogetherSync",
+            "Guest sending command: action=$action, pos=$position",
+          )
           client.sendHiddenGuestControl(
             PlaybackActionPayload(
               action = action,
@@ -329,6 +334,43 @@ constructor(
             ),
           )
           true
+        }
+      } else {
+        null
+      }
+
+    connection.onGuestPlayQueue =
+      if (isInRoom && !isHost && allowParticipantControl) {
+        { queue ->
+          val meta = queue.preloadItem
+          if (meta != null) {
+            val trackInfo =
+              TrackInfo(
+                id = meta.id,
+                title = meta.title,
+                artist = meta.artists.joinToString(", ") { it.name },
+                album = meta.album?.title,
+                duration = if (meta.duration > 0) meta.duration.toLong() * 1000 else 180000L,
+                thumbnail = meta.thumbnailUrl,
+                suggestedBy = meta.suggestedBy,
+              )
+            android.util.Log.d(
+              "ListenTogetherSync",
+              "Guest sending CHANGE_TRACK: id=${trackInfo.id}, title=${trackInfo.title}",
+            )
+            client.sendHiddenGuestControl(
+              PlaybackActionPayload(
+                action = PlaybackActions.CHANGE_TRACK,
+                trackId = trackInfo.id,
+                position = 0L,
+                trackInfo = trackInfo,
+                serverTime = System.currentTimeMillis(),
+              ),
+            )
+            true
+          } else {
+            false
+          }
         }
       } else {
         null
@@ -878,10 +920,21 @@ constructor(
   }
 
   private fun handleHostGuestControl(senderUserId: String, action: PlaybackActionPayload) {
+    val cleanSenderId = senderUserId.trim()
+    android.util.Log.d(
+      "ListenTogetherSync",
+      "Host received GuestControlReceived: sender=$cleanSenderId, action=${action.action}, allow=$allowParticipantControl, isHost=$isHost",
+    )
     if (!isHost || !allowParticipantControl) return
-    val isParticipant = roomState.value?.users?.any { it.userId == senderUserId } == true
+    val isParticipant =
+      roomState.value?.users?.any { it.userId.trim().equals(cleanSenderId, ignoreCase = false) } ==
+        true
     if (!isParticipant) {
-      Timber.tag(TAG).w("Ignored GuestControlReceived from non-participant: $senderUserId")
+      android.util.Log.w(
+        "ListenTogetherSync",
+        "Ignored GuestControlReceived from non-participant: $cleanSenderId",
+      )
+      Timber.tag(TAG).w("Ignored GuestControlReceived from non-participant: $cleanSenderId")
       return
     }
     val connection = playerConnection ?: return

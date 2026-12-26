@@ -40,7 +40,9 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import echo.music.iad1tya.LocalListenTogetherManager
 import echo.music.iad1tya.LocalPlayerAwareWindowInsets
+import echo.music.iad1tya.LocalPlayerConnection
 import echo.music.iad1tya.R
+import echo.music.iad1tya.constants.MiniPlayerHeight
 import echo.music.iad1tya.listentogether.ChatMessagePayload
 import echo.music.iad1tya.listentogether.RepliedMessage
 import echo.music.iad1tya.ui.utils.safeOpenUri
@@ -74,10 +76,15 @@ fun CommentTogetherScreen(navController: NavController) {
     }
   }
 
+  val playerConnection = LocalPlayerConnection.current
+  val currentMedia by
+    playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
   val isNothing = MaterialTheme.isNothingTheme
   val nothingTokens = MaterialTheme.nothing
   val bgColor = if (isNothing) nothingTokens.canvas else MaterialTheme.colorScheme.surface
-  val bottomInset = windowInsets.asPaddingValues().calculateBottomPadding()
+  val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+  val bottomClearance =
+    navBottomInset + if (currentMedia != null) MiniPlayerHeight + 12.dp else 12.dp
 
   Scaffold(
     containerColor = bgColor,
@@ -117,7 +124,7 @@ fun CommentTogetherScreen(navController: NavController) {
         modifier =
           Modifier.fillMaxWidth()
             .imePadding()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomInset + 16.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomClearance),
       ) {
         AnimatedVisibility(
           visible = replyingTo != null,
@@ -182,7 +189,7 @@ fun CommentTogetherScreen(navController: NavController) {
         )
       }
     },
-    contentWindowInsets = windowInsets,
+    contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
   ) { padding ->
     Box(
       modifier = Modifier.fillMaxSize().padding(padding).background(bgColor),
@@ -198,7 +205,7 @@ fun CommentTogetherScreen(navController: NavController) {
               start = 16.dp,
               end = 16.dp,
               top = 16.dp,
-              bottom = bottomInset + 16.dp,
+              bottom = bottomClearance,
             ),
           verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

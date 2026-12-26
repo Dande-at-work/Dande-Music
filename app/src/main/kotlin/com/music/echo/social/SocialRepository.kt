@@ -1,210 +1,405 @@
 package echo.music.iad1tya.social
 
+import android.content.Context
+import android.util.Log
 import com.google.firebase.Timestamp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.GoogleAuthProvider
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.SetOptions
+import dagger.hilt.android.qualifiers.ApplicationContext
+import echo.music.iad1tya.BuildConfig
+import java.net.URLEncoder
+import java.time.Instant
+import java.util.Date
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 
+/**
+ * Supabase REST + Auth + Realtime implementation of Dande Music's social, friends, live presence,
+ * and direct messaging layer using existing OkHttp and kotlinx.serialization (no extra SDK deps).
+ */
 @Singleton
 class SocialRepository
 @Inject
 constructor(
-  private val auth: FirebaseAuth,
-  private val firestore: FirebaseFirestore,
+  @ApplicationContext private val context: Context,
 ) {
-  val currentUid: String?
-    get() = auth.currentUser?.uid
-
-  private fun usersCol() = firestore.collection("users")
-
-  private fun requestsCol() = firestore.collection("friendRequests")
-
-  private fun friendListCol(uid: String) =
-    firestore.collection("friends").document(uid).collection("list")
-
-  private fun chatsCol() = firestore.collection("chats")
-
-  private fun messagesCol(chatId: String) =
-    chatsCol().document(chatId).collection("messages")
-
-  // ---------------- Auth & Profile ----------------
-
-  suspend fun signInAnonymously(): Result<String> = runCatching {
-    val existing = auth.currentUser
-    if (existing != null) return@runCatching existing.uid
-    auth.signInAnonymously().await().user?.uid
-      ?: error("Anonymous sign-in returned null user")
+  companion object {
+    private const val TAG = "SupabaseSocial"
+    private const val PREFS_NAME = "dande_supabase_social"
+    private const val KEY_ACCESS_TOKEN = "access_token"
+    private const val KEY_REFRESH_TOKEN = "refresh_token"
+    private const val KEY_USER_ID = "user_id"
+    private const val PREFIX_ROOM_INVITE = "__DANDE_INVITE__:"
+    private const val PREFIX_TRACK_SHARE = "__DANDE_TRACK__:"
+    private const val HEARTBEAT_INTERVAL_MS = 25_000L
+    private const val POLL_FALLBACK_MS = 20_000L
+    private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
   }
 
-  suspend fun signInWithGoogleIdToken(idToken: String): Result<String> = runCatching {
-    val credential = GoogleAuthProvider.getCredential(idToken, null)
-    auth.signInWithCredential(credential).await().user?.uid
-      ?: error("Google sign-in returned null user")
+  private val baseUrl: String = BuildConfig.SUPABASE_URL.trimEnd('/')
+  private val anonKey: String = BuildConfig.SUPABASE_ANON_KEY
+
+  private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+  private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+  private val json = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    explicitNulls = false
+  }
+
+  private val okHttp =
+    OkHttpClient.Builder()
+      .connectTimeout(20, TimeUnit.SECONDS)
+      .readTimeout(30, TimeUnit.SECONDS)
+      .writeTimeout(20, TimeUnit.SECONDS)
+      .pingInterval(25, TimeUnit.SECONDS)
+      .build()
+
+  @Volatile private var accessToken: String? = prefs.getString(KEY_ACCESS_TOKEN, null)
+  @Volatile private var refreshToken: String? = prefs.getString(KEY_REFRESH_TOKEN, null)
+  @Volatile private var userId: String? = prefs.getString(KEY_USER_ID, null)
+
+  val currentUid: String?
+    get() = userId?.takeIf { it.isNotBlank() }
+
+  private val _incomingMessages =
+    MutableSharedFlow<IncomingDirectMessage>(
+      extraBufferCapacity = 32,
+      onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+  val incomingMessages: SharedFlow<IncomingDirectMessage> = _incomingMessages.asSharedFlow()
+
+  private val _realtimeRefresh =
+    MutableSharedFlow<String>(
+      extraBufferCapacity = 64,
+      onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+  private val refCounter = AtomicLong(1L)
+  @Volatile private var realtimeSocket: WebSocket? = null
+  private var heartbeatJob: Job? = null
+  private var reconnectJob: Job? = null
+  private val profileCache = java.util.concurrent.ConcurrentHashMap<String, SocialUser>()
+
+  init {
+    if (!currentUid.isNullOrBlank() && !accessToken.isNullOrBlank()) {
+      connectRealtime()
+    }
+  }
+
+  // ---------------- Session Persistence ----------------
+
+  private fun saveSession(token: String, refresh: String?, uid: String) {
+    accessToken = token
+    refreshToken = refresh
+    userId = uid
+    prefs
+      .edit()
+      .putString(KEY_ACCESS_TOKEN, token)
+      .putString(KEY_REFRESH_TOKEN, refresh)
+      .putString(KEY_USER_ID, uid)
+      .apply()
+  }
+
+  private fun clearSession() {
+    accessToken = null
+    refreshToken = null
+    userId = null
+    profileCache.clear()
+    prefs.edit().clear().apply()
+  }
+
+  // ---------------- Auth ----------------
+
+  suspend fun signInAnonymously(): Result<String> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val existingUid = currentUid
+        val existingToken = accessToken
+        if (!existingUid.isNullOrBlank() && !existingToken.isNullOrBlank()) {
+          connectRealtime()
+          return@runCatching existingUid
+        }
+        val req =
+          Request.Builder()
+            .url("$baseUrl/auth/v1/signup")
+            .header("apikey", anonKey)
+            .header("Content-Type", "application/json")
+            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        okHttp.newCall(req).execute().use { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            error("Supabase anonymous signup failed (${resp.code}): $body")
+          }
+          val root = json.parseToJsonElement(body).jsonObject
+          val token = root["access_token"]?.jsonPrimitive?.contentOrNull
+            ?: error("Missing access_token in signup response")
+          val refresh = root["refresh_token"]?.jsonPrimitive?.contentOrNull
+          val uid = root["user"]?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+            ?: error("Missing user.id in signup response")
+          saveSession(token, refresh, uid)
+          connectRealtime()
+          uid
+        }
+      }
+    }
+
+  suspend fun signInWithGoogleIdToken(idToken: String): Result<String> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val payload =
+          buildJsonObject {
+            put("provider", "google")
+            put("id_token", idToken)
+          }.toString()
+        val req =
+          Request.Builder()
+            .url("$baseUrl/auth/v1/token?grant_type=id_token")
+            .header("apikey", anonKey)
+            .header("Content-Type", "application/json")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        okHttp.newCall(req).execute().use { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            error("Supabase Google sign-in failed (${resp.code}): $body")
+          }
+          val root = json.parseToJsonElement(body).jsonObject
+          val token = root["access_token"]?.jsonPrimitive?.contentOrNull
+            ?: error("Missing access_token")
+          val refresh = root["refresh_token"]?.jsonPrimitive?.contentOrNull
+          val uid = root["user"]?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+            ?: error("Missing user.id")
+          saveSession(token, refresh, uid)
+          connectRealtime()
+          uid
+        }
+      }
+    }
+
+  private fun refreshAccessTokenSync(): Boolean {
+    val rt = refreshToken ?: return false
+    return runCatching {
+      val payload = buildJsonObject { put("refresh_token", rt) }.toString()
+      val req =
+        Request.Builder()
+          .url("$baseUrl/auth/v1/token?grant_type=refresh_token")
+          .header("apikey", anonKey)
+          .header("Content-Type", "application/json")
+          .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+          .build()
+      okHttp.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) return@use false
+        val body = resp.body?.string().orEmpty()
+        val root = json.parseToJsonElement(body).jsonObject
+        val newToken = root["access_token"]?.jsonPrimitive?.contentOrNull ?: return@use false
+        val newRefresh = root["refresh_token"]?.jsonPrimitive?.contentOrNull ?: rt
+        val uid = root["user"]?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull ?: userId ?: return@use false
+        saveSession(newToken, newRefresh, uid)
+        true
+      }
+    }.getOrDefault(false)
   }
 
   fun signOut() {
-    auth.signOut()
+    disconnectRealtime()
+    clearSession()
   }
 
-  suspend fun getUser(uid: String): SocialUser? {
-    val snap = usersCol().document(uid).get().await()
-    if (!snap.exists()) return null
-    return snap.toSocialUser()
-  }
+  // ---------------- Authenticated REST helper ----------------
 
-  fun observeUser(uid: String): Flow<SocialUser?> = callbackFlow {
-    val reg =
-      usersCol().document(uid).addSnapshotListener { snap, err ->
-        if (err != null) {
-          trySend(null)
-          return@addSnapshotListener
-        }
-        trySend(if (snap != null && snap.exists()) snap.toSocialUser() else null)
+  private fun executeRest(
+    method: String,
+    pathWithQuery: String,
+    bodyJson: String? = null,
+    prefer: String? = null,
+    retried: Boolean = false,
+  ): Pair<Int, String> {
+    val token = accessToken ?: anonKey
+    val builder =
+      Request.Builder()
+        .url("$baseUrl/rest/v1/$pathWithQuery")
+        .header("apikey", anonKey)
+        .header("Authorization", "Bearer $token")
+        .header("Accept", "application/json")
+    if (prefer != null) {
+      builder.header("Prefer", prefer)
+    }
+    when (method) {
+      "GET" -> builder.get()
+      "POST" -> builder.post((bodyJson ?: "{}").toRequestBody(JSON_MEDIA_TYPE))
+      "PATCH" -> builder.patch((bodyJson ?: "{}").toRequestBody(JSON_MEDIA_TYPE))
+      "DELETE" -> builder.delete()
+      else -> error("Unsupported HTTP method: $method")
+    }
+    okHttp.newCall(builder.build()).execute().use { resp ->
+      val body = resp.body?.string().orEmpty()
+      if (resp.code == 401 && !retried && refreshAccessTokenSync()) {
+        return executeRest(method, pathWithQuery, bodyJson, prefer, retried = true)
       }
-    awaitClose { reg.remove() }
+      return resp.code to body
+    }
   }
 
-  suspend fun isHandleAvailable(rawHandle: String, excludeUid: String? = null): Boolean {
-    val handle = normalizeHandle(rawHandle)
-    if (handle.length < 3) return false
-    val query = usersCol().whereEqualTo("handle", handle).limit(2).get().await()
-    return query.documents.none { it.id != excludeUid }
+  private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+  // ---------------- Profiles ----------------
+
+  suspend fun getUser(uid: String): SocialUser? =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val (code, body) = executeRest("GET", "profiles?id=eq.${enc(uid)}&select=*&limit=1")
+        if (code !in 200..299) return@runCatching null
+        val arr = json.parseToJsonElement(body).jsonArray
+        arr.firstOrNull()?.jsonObject?.toSocialUser()?.also { profileCache[it.uid] = it }
+      }.getOrNull()
+    }
+
+  fun observeUser(uid: String): Flow<SocialUser?> = flow {
+    emit(getUser(uid))
+    launchRefreshLoop("profiles") { emit(getUser(uid)) }
   }
+
+  suspend fun isHandleAvailable(rawHandle: String, excludeUid: String? = null): Boolean =
+    withContext(Dispatchers.IO) {
+      val handle = normalizeHandle(rawHandle)
+      if (handle.length < 3) return@withContext false
+      val (code, body) =
+        executeRest("GET", "profiles?username=eq.${enc(handle)}&select=id&limit=2")
+      if (code !in 200..299) return@withContext false
+      val arr = json.parseToJsonElement(body).jsonArray
+      arr.none { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull != excludeUid }
+    }
 
   suspend fun createOrCompleteProfile(
     rawHandle: String,
     displayName: String,
     photoUrl: String? = null,
-  ): Result<SocialUser> = runCatching {
-    val uid = currentUid ?: error("Not signed in")
-    val handle = normalizeHandle(rawHandle)
-    require(handle.length >= 3) { "Handle must be at least 3 characters" }
-    require(displayName.isNotBlank()) { "Display name cannot be empty" }
-    if (!isHandleAvailable(handle, excludeUid = uid)) {
-      error("@$handle is already taken")
+  ): Result<SocialUser> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val uid = currentUid ?: error("Not signed in")
+        val handle = normalizeHandle(rawHandle)
+        val cleanName = displayName.trim()
+        require(handle.length >= 3) { "Handle must be at least 3 characters" }
+        require(cleanName.isNotBlank()) { "Display name cannot be empty" }
+        if (!isHandleAvailable(handle, excludeUid = uid)) {
+          error("@$handle is already taken")
+        }
+        val friendCode = generateFriendCode(uid)
+        val body =
+          buildJsonObject {
+            put("id", uid)
+            put("username", handle)
+            put("display_name", cleanName)
+            photoUrl?.let { put("avatar_url", it) }
+            put("friend_code", friendCode)
+            put("last_seen", Instant.now().toString())
+          }.toString()
+        val (code, respBody) =
+          executeRest(
+            method = "POST",
+            pathWithQuery = "profiles?on_conflict=id",
+            bodyJson = body,
+            prefer = "resolution=merge-duplicates,return=representation",
+          )
+        if (code !in 200..299) {
+          error("Could not save profile ($code): $respBody")
+        }
+        val user =
+          json.parseToJsonElement(respBody).jsonArray.firstOrNull()?.jsonObject?.toSocialUser()
+            ?: SocialUser(
+              uid = uid,
+              handle = handle,
+              displayName = cleanName,
+              photoUrl = photoUrl,
+              friendCode = friendCode,
+              isOnline = true,
+            )
+        profileCache[uid] = user
+        _realtimeRefresh.tryEmit("profiles")
+        user
+      }
     }
-    val code = generateFriendCode(uid)
-    val user =
-      SocialUser(
-        uid = uid,
-        handle = handle,
-        displayName = displayName.trim(),
-        photoUrl = photoUrl ?: auth.currentUser?.photoUrl?.toString(),
-        friendCode = code,
-        isOnline = true,
-      )
-    val data =
-      hashMapOf<String, Any?>(
-        "uid" to user.uid,
-        "handle" to user.handle,
-        "displayName" to user.displayName,
-        "photoUrl" to user.photoUrl,
-        "friendCode" to user.friendCode,
-        "isOnline" to true,
-      )
-    usersCol().document(uid).set(data, SetOptions.merge()).await()
-    user
-  }
 
-  /**
-   * Atomically updates `users/{uid}` and every symmetric `friends/{friendUid}/list/{uid}` entry
-   * using a Firestore batch write so friends immediately see the new displayName and @handle.
-   */
   suspend fun updateProfile(rawHandle: String, displayName: String): Result<SocialUser> =
-    runCatching {
-      val uid = currentUid ?: error("Not signed in")
-      val handle = normalizeHandle(rawHandle)
-      val cleanName = displayName.trim()
-      require(handle.length >= 3) { "Handle must be at least 3 characters" }
-      require(cleanName.isNotBlank()) { "Display name cannot be empty" }
-      if (!isHandleAvailable(handle, excludeUid = uid)) {
-        error("@$handle is already taken")
-      }
-
-      val myFriendsSnap = friendListCol(uid).get().await()
-      val batch = firestore.batch()
-      batch.set(
-        usersCol().document(uid),
-        mapOf("handle" to handle, "displayName" to cleanName, "friendCode" to generateFriendCode(uid)),
-        SetOptions.merge(),
-      )
-      for (doc in myFriendsSnap.documents) {
-        val friendUid = doc.id
-        batch.set(
-          friendListCol(friendUid).document(uid),
-          mapOf("handle" to handle, "displayName" to cleanName),
-          SetOptions.merge(),
-        )
-      }
-      batch.commit().await()
-
-      getUser(uid) ?: SocialUser(uid = uid, handle = handle, displayName = cleanName, isOnline = true)
-    }
+    createOrCompleteProfile(rawHandle, displayName)
 
   suspend fun setOnlineStatus(isOnline: Boolean) {
-    val uid = currentUid ?: return
-    runCatching {
-      val payload =
-        hashMapOf<String, Any?>(
-          "isOnline" to isOnline,
-          "updatedAt" to FieldValue.serverTimestamp(),
-        )
-      if (!isOnline) {
-        payload["isPlaying"] = false
+    if (!isOnline) {
+      markOffline()
+    } else {
+      heartbeatPresence()
+    }
+  }
+
+  suspend fun heartbeatPresence() =
+    withContext(Dispatchers.IO) {
+      val uid = currentUid ?: return@withContext
+      runCatching {
+        val body =
+          buildJsonObject { put("last_seen", Instant.now().toString()) }.toString()
+        executeRest("PATCH", "profiles?id=eq.${enc(uid)}", bodyJson = body)
       }
-      usersCol().document(uid).set(payload, SetOptions.merge()).await()
     }
-  }
 
-  suspend fun heartbeatPresence() {
-    val uid = currentUid ?: return
-    runCatching {
-      usersCol()
-        .document(uid)
-        .set(
-          mapOf("isOnline" to true, "updatedAt" to FieldValue.serverTimestamp()),
-          SetOptions.merge(),
-        )
-        .await()
+  suspend fun markOffline() =
+    withContext(Dispatchers.IO) {
+      val uid = currentUid ?: return@withContext
+      runCatching {
+        val body =
+          buildJsonObject {
+            put("is_playing", false)
+            put("last_seen", Instant.now().minusSeconds(600).toString())
+          }.toString()
+        executeRest("PATCH", "profiles?id=eq.${enc(uid)}", bodyJson = body)
+      }
     }
-  }
-
-  suspend fun markOffline() {
-    val uid = currentUid ?: return
-    runCatching {
-      usersCol()
-        .document(uid)
-        .set(
-          mapOf(
-            "isOnline" to false,
-            "isPlaying" to false,
-            "updatedAt" to FieldValue.serverTimestamp(),
-          ),
-          SetOptions.merge(),
-        )
-        .await()
-    }
-  }
 
   suspend fun updateCurrentTrack(track: SocialTrack?) {
-    val uid = currentUid ?: return
-    runCatching {
-      val payload =
-        mapOf(
-          "currentTrack" to track?.toMap(),
-          "isOnline" to true,
-        )
-      usersCol().document(uid).set(payload, SetOptions.merge()).await()
-    }
+    updatePresence(
+      isPlaying = track != null,
+      songTitle = track?.title.orEmpty(),
+      artist = track?.artist.orEmpty(),
+      thumbnailUrl = track?.thumbnailUrl.orEmpty(),
+      videoId = track?.videoId,
+      roomCode = null,
+    )
   }
 
   suspend fun updatePresence(
@@ -214,397 +409,640 @@ constructor(
     thumbnailUrl: String,
     videoId: String?,
     roomCode: String?,
-  ) {
-    val uid = currentUid ?: return
-    val track =
-      if (!videoId.isNullOrBlank() || songTitle.isNotBlank()) {
-        SocialTrack(
-          title = songTitle,
-          artist = artist,
-          thumbnailUrl = thumbnailUrl,
-          videoId = videoId.orEmpty(),
-          updatedAt = System.currentTimeMillis(),
-        )
-      } else {
-        null
-      }
-    runCatching {
-      val payload =
-        hashMapOf<String, Any?>(
-          "isOnline" to true,
-          "isPlaying" to isPlaying,
-          "songTitle" to songTitle,
-          "artist" to artist,
-          "thumbnailUrl" to thumbnailUrl,
-          "roomCode" to roomCode?.takeIf { it.isNotBlank() },
-          "currentTrack" to track?.toMap(),
-          "updatedAt" to FieldValue.serverTimestamp(),
-        )
-      usersCol().document(uid).set(payload, SetOptions.merge()).await()
-    }
-  }
-
-  // ---------------- Search & Friend Requests ----------------
-
-  suspend fun searchUsersByHandle(rawQuery: String): List<SocialUser> {
-    val trimmed = rawQuery.trim()
-    val prefix = normalizeHandle(trimmed)
-    val upperCode = trimmed.uppercase()
-    if (prefix.isEmpty() && upperCode.isEmpty()) return emptyList()
-    val myUid = currentUid
-    val results = linkedMapOf<String, SocialUser>()
-    if (prefix.isNotEmpty()) {
-      val snap =
-        usersCol()
-          .orderBy("handle")
-          .startAt(prefix)
-          .endAt(prefix + "\uf8ff")
-          .limit(20)
-          .get()
-          .await()
-      snap.documents.mapNotNull { it.toSocialUser() }.filter { it.uid != myUid }.forEach {
-        results[it.uid] = it
+  ) =
+    withContext(Dispatchers.IO) {
+      val uid = currentUid ?: return@withContext
+      runCatching {
+        val body =
+          buildJsonObject {
+            put("is_playing", isPlaying)
+            put("song_title", songTitle)
+            put("artist", artist)
+            put("thumbnail_url", thumbnailUrl)
+            put("video_id", videoId.orEmpty())
+            if (!roomCode.isNullOrBlank()) {
+              put("room_code", roomCode)
+            } else {
+              put("room_code", JsonNull)
+            }
+            put("last_seen", Instant.now().toString())
+          }.toString()
+        executeRest("PATCH", "profiles?id=eq.${enc(uid)}", bodyJson = body)
       }
     }
-    if (upperCode.length == 6 && upperCode.all { it.isLetterOrDigit() }) {
-      val codeSnap = usersCol().whereEqualTo("friendCode", upperCode).limit(5).get().await()
-      codeSnap.documents.mapNotNull { it.toSocialUser() }.filter { it.uid != myUid }.forEach {
-        results[it.uid] = it
-      }
-    }
-    return results.values.toList()
-  }
 
-  suspend fun sendFriendRequest(toUser: SocialUser): Result<Unit> = runCatching {
-    val uid = currentUid ?: error("Not signed in")
-    val me = getUser(uid) ?: error("Complete your profile first")
-    require(toUser.uid != uid) { "You cannot add yourself" }
+  // ---------------- Search & Friendships ----------------
 
-    // Prevent duplicate pending requests
-    val existing =
-      requestsCol()
-        .whereEqualTo("fromUid", uid)
-        .whereEqualTo("toUid", toUser.uid)
-        .whereEqualTo("status", FriendRequest.STATUS_PENDING)
-        .get()
-        .await()
-    if (!existing.isEmpty) return@runCatching
+  suspend fun searchUsersByHandle(rawQuery: String): List<SocialUser> =
+    withContext(Dispatchers.IO) {
+      val trimmed = rawQuery.trim()
+      val prefix = normalizeHandle(trimmed)
+      val upperCode = trimmed.uppercase()
+      if (prefix.isEmpty() && upperCode.isEmpty()) return@withContext emptyList()
+      val myUid = currentUid
+      val results = linkedMapOf<String, SocialUser>()
 
-    val doc = requestsCol().document()
-    val payload =
-      mapOf(
-        "fromUid" to me.uid,
-        "fromHandle" to me.handle,
-        "fromName" to me.displayName,
-        "toUid" to toUser.uid,
-        "status" to FriendRequest.STATUS_PENDING,
-        "createdAt" to Timestamp.now(),
-      )
-    doc.set(payload).await()
-  }
-
-  fun observeIncomingRequests(uid: String): Flow<List<FriendRequest>> = callbackFlow {
-    val reg =
-      requestsCol()
-        .whereEqualTo("toUid", uid)
-        .whereEqualTo("status", FriendRequest.STATUS_PENDING)
-        .addSnapshotListener { snap, err ->
-          if (err != null) {
-            trySend(emptyList())
-            return@addSnapshotListener
+      if (prefix.isNotEmpty()) {
+        val (code, body) =
+          executeRest(
+            "GET",
+            "profiles?username=ilike.${enc("$prefix*")}&select=*&limit=20",
+          )
+        if (code in 200..299) {
+          json.parseToJsonElement(body).jsonArray.forEach { el ->
+            val u = el.jsonObject.toSocialUser()
+            if (u.uid != myUid) {
+              profileCache[u.uid] = u
+              results[u.uid] = u
+            }
           }
-          val list =
-            snap?.documents?.mapNotNull { doc ->
-              FriendRequest(
-                requestId = doc.id,
-                fromUid = doc.getString("fromUid") ?: return@mapNotNull null,
-                fromHandle = doc.getString("fromHandle") ?: "",
-                fromName = doc.getString("fromName") ?: "",
-                toUid = doc.getString("toUid") ?: uid,
-                status = doc.getString("status") ?: FriendRequest.STATUS_PENDING,
-                createdAt = doc.getTimestamp("createdAt"),
-              )
-            } ?: emptyList()
-          trySend(list.sortedByDescending { it.createdAt?.seconds ?: 0L })
         }
-    awaitClose { reg.remove() }
+      }
+      if (upperCode.length == 6 && upperCode.all { it.isLetterOrDigit() }) {
+        val (code, body) =
+          executeRest("GET", "profiles?friend_code=eq.${enc(upperCode)}&select=*&limit=5")
+        if (code in 200..299) {
+          json.parseToJsonElement(body).jsonArray.forEach { el ->
+            val u = el.jsonObject.toSocialUser()
+            if (u.uid != myUid) {
+              profileCache[u.uid] = u
+              results[u.uid] = u
+            }
+          }
+        }
+      }
+      results.values.toList()
+    }
+
+  suspend fun sendFriendRequest(toUser: SocialUser): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val uid = currentUid ?: error("Not signed in")
+        require(toUser.uid != uid) { "You cannot add yourself" }
+        val body =
+          buildJsonObject {
+            put("requester_id", uid)
+            put("addressee_id", toUser.uid)
+            put("status", "pending")
+          }.toString()
+        val (code, respBody) =
+          executeRest(
+            method = "POST",
+            pathWithQuery = "friendships?on_conflict=requester_id,addressee_id",
+            bodyJson = body,
+            prefer = "resolution=ignore-duplicates,return=minimal",
+          )
+        if (code !in 200..299) {
+          error("Could not send request ($code): $respBody")
+        }
+        _realtimeRefresh.tryEmit("friendships")
+        Unit
+      }
+    }
+
+  private suspend fun fetchProfilesByIds(ids: Collection<String>): Map<String, SocialUser> {
+    if (ids.isEmpty()) return emptyMap()
+    val inList = ids.distinct().joinToString(",")
+    val (code, body) = executeRest("GET", "profiles?id=in.($inList)&select=*")
+    if (code !in 200..299) return profileCache
+    val map = mutableMapOf<String, SocialUser>()
+    json.parseToJsonElement(body).jsonArray.forEach { el ->
+      val u = el.jsonObject.toSocialUser()
+      profileCache[u.uid] = u
+      map[u.uid] = u
+    }
+    return map
   }
 
-  /** Accepts a friend request and symmetrically adds both users to `friends/{uid}/list/{otherUid}`. */
-  suspend fun acceptFriendRequest(request: FriendRequest): Result<Unit> = runCatching {
-    val myUid = currentUid ?: error("Not signed in")
-    val me = getUser(myUid) ?: error("Profile not loaded")
-    val now = Timestamp.now()
-
-    val batch = firestore.batch()
-    batch.update(requestsCol().document(request.requestId), "status", FriendRequest.STATUS_ACCEPTED)
-    batch.set(
-      friendListCol(myUid).document(request.fromUid),
-      mapOf(
-        "friendUid" to request.fromUid,
-        "handle" to request.fromHandle,
-        "displayName" to request.fromName,
-        "addedAt" to now,
-      ),
-    )
-    batch.set(
-      friendListCol(request.fromUid).document(myUid),
-      mapOf(
-        "friendUid" to myUid,
-        "handle" to me.handle,
-        "displayName" to me.displayName,
-        "addedAt" to now,
-      ),
-    )
-    batch.commit().await()
-  }
-
-  suspend fun declineFriendRequest(requestId: String): Result<Unit> = runCatching {
-    requestsCol().document(requestId).update("status", FriendRequest.STATUS_REJECTED).await()
-  }
-
-  // ---------------- Friends List (with live presence & currentTrack) ----------------
-
-  fun observeFriends(uid: String): Flow<List<FriendEntry>> = callbackFlow {
-    val userListeners = mutableMapOf<String, com.google.firebase.firestore.ListenerRegistration>()
-    val entries = linkedMapOf<String, FriendEntry>()
-
-    fun emit() {
-      trySend(
-        entries.values.sortedWith(
-          compareByDescending<FriendEntry> { it.isActivelyListening }
-            .thenByDescending { !it.roomCode.isNullOrBlank() }
-            .thenByDescending { it.isOnline },
-        ),
+  private suspend fun loadIncomingRequests(uid: String): List<FriendRequest> {
+    val (code, body) =
+      executeRest(
+        "GET",
+        "friendships?addressee_id=eq.${enc(uid)}&status=eq.pending&select=*&order=created_at.desc",
+      )
+    if (code !in 200..299) return emptyList()
+    val rows = json.parseToJsonElement(body).jsonArray.map { it.jsonObject }
+    val requesterIds = rows.mapNotNull { it["requester_id"]?.jsonPrimitive?.contentOrNull }
+    val profiles = fetchProfilesByIds(requesterIds)
+    return rows.mapNotNull { row ->
+      val reqId = row["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+      val fromUid = row["requester_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+      val profile = profiles[fromUid] ?: profileCache[fromUid]
+      FriendRequest(
+        requestId = reqId,
+        fromUid = fromUid,
+        fromHandle = profile?.handle.orEmpty(),
+        fromName = profile?.displayName.orEmpty().ifBlank { profile?.handle.orEmpty() },
+        toUid = uid,
+        status = FriendRequest.STATUS_PENDING,
+        createdAt = row["created_at"]?.jsonPrimitive?.contentOrNull?.toFirebaseTimestamp(),
       )
     }
+  }
 
-    val listReg =
-      friendListCol(uid).addSnapshotListener { snap, err ->
-        if (err != null || snap == null) {
-          trySend(emptyList())
-          return@addSnapshotListener
+  fun observeIncomingRequests(uid: String): Flow<List<FriendRequest>> = flow {
+    emit(loadIncomingRequests(uid))
+    launchRefreshLoop("friendships") { emit(loadIncomingRequests(uid)) }
+  }
+
+  suspend fun acceptFriendRequest(request: FriendRequest): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val body = buildJsonObject { put("status", "accepted") }.toString()
+        val (code, respBody) =
+          executeRest("PATCH", "friendships?id=eq.${enc(request.requestId)}", bodyJson = body)
+        if (code !in 200..299) {
+          error("Could not accept request ($code): $respBody")
         }
-        val activeIds = snap.documents.map { it.id }.toSet()
-
-        // Remove listeners for unfriended users
-        val removed = userListeners.keys - activeIds
-        removed.forEach { oldId ->
-          userListeners.remove(oldId)?.remove()
-          entries.remove(oldId)
-        }
-
-        for (doc in snap.documents) {
-          val fUid = doc.id
-          val base =
-            entries[fUid]
-              ?: FriendEntry(
-                friendUid = fUid,
-                handle = doc.getString("handle") ?: "",
-                displayName = doc.getString("displayName") ?: "",
-                addedAt = doc.getTimestamp("addedAt"),
-              )
-          entries[fUid] =
-            base.copy(
-              handle = doc.getString("handle") ?: base.handle,
-              displayName = doc.getString("displayName") ?: base.displayName,
-              addedAt = doc.getTimestamp("addedAt") ?: base.addedAt,
-            )
-
-          if (!userListeners.containsKey(fUid)) {
-            userListeners[fUid] =
-              usersCol().document(fUid).addSnapshotListener { uSnap, _ ->
-                if (uSnap != null && uSnap.exists()) {
-                  val u = uSnap.toSocialUser()
-                  val cur = entries[fUid] ?: return@addSnapshotListener
-                  entries[fUid] =
-                    cur.copy(
-                      handle = u.handle.ifBlank { cur.handle },
-                      displayName = u.displayName.ifBlank { cur.displayName },
-                      friendCode = u.friendCode,
-                      isOnline = u.isOnline,
-                      isPlaying = u.isPlaying,
-                      songTitle = u.songTitle,
-                      artist = u.artist,
-                      thumbnailUrl = u.thumbnailUrl,
-                      roomCode = u.roomCode,
-                      updatedAt = u.updatedAt,
-                      currentTrack = u.currentTrack,
-                    )
-                  emit()
-                }
-              }
-          }
-        }
-        emit()
+        _realtimeRefresh.tryEmit("friendships")
+        Unit
       }
+    }
 
-    awaitClose {
-      listReg.remove()
-      userListeners.values.forEach { it.remove() }
-      userListeners.clear()
+  suspend fun declineFriendRequest(requestId: String): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val (code, respBody) =
+          executeRest("DELETE", "friendships?id=eq.${enc(requestId)}")
+        if (code !in 200..299) {
+          error("Could not decline request ($code): $respBody")
+        }
+        _realtimeRefresh.tryEmit("friendships")
+        Unit
+      }
+    }
+
+  private suspend fun loadFriends(uid: String): List<FriendEntry> {
+    val filter = "or=(requester_id.eq.${enc(uid)},addressee_id.eq.${enc(uid)})&status=eq.accepted&select=*"
+    val (code, body) = executeRest("GET", "friendships?$filter")
+    if (code !in 200..299) return emptyList()
+    val rows = json.parseToJsonElement(body).jsonArray.map { it.jsonObject }
+    val friendIds =
+      rows.mapNotNull { row ->
+        val reqId = row["requester_id"]?.jsonPrimitive?.contentOrNull
+        val addId = row["addressee_id"]?.jsonPrimitive?.contentOrNull
+        if (reqId == uid) addId else reqId
+      }.distinct()
+    val profiles = fetchProfilesByIds(friendIds)
+    return friendIds
+      .map { fUid ->
+        val p = profiles[fUid] ?: profileCache[fUid]
+        FriendEntry(
+          friendUid = fUid,
+          handle = p?.handle.orEmpty(),
+          displayName = p?.displayName.orEmpty().ifBlank { p?.handle.orEmpty() },
+          friendCode = p?.friendCode.orEmpty(),
+          isOnline = p?.isOnline ?: false,
+          isPlaying = p?.isPlaying ?: false,
+          songTitle = p?.songTitle.orEmpty(),
+          artist = p?.artist.orEmpty(),
+          thumbnailUrl = p?.thumbnailUrl.orEmpty(),
+          roomCode = p?.roomCode,
+          updatedAt = p?.updatedAt ?: 0L,
+          currentTrack = p?.currentTrack,
+        )
+      }
+      .sortedWith(
+        compareByDescending<FriendEntry> { it.isActivelyListening }
+          .thenByDescending { !it.roomCode.isNullOrBlank() }
+          .thenByDescending { it.isActuallyOnline },
+      )
+  }
+
+  fun observeFriends(uid: String): Flow<List<FriendEntry>> = flow {
+    emit(loadFriends(uid))
+    launchRefreshLoop("friendships", "profiles") { emit(loadFriends(uid)) }
+  }
+
+  // ---------------- Direct Messages ----------------
+
+  private suspend fun loadChats(uid: String): List<ChatSummary> {
+    val (code, body) =
+      executeRest(
+        "GET",
+        "direct_messages?or=(sender_id.eq.${enc(uid)},receiver_id.eq.${enc(uid)})&select=*&order=created_at.desc&limit=100",
+      )
+    if (code !in 200..299) return emptyList()
+    val byChat = linkedMapOf<String, ChatSummary>()
+    val unread = mutableMapOf<String, Int>()
+    json.parseToJsonElement(body).jsonArray.forEach { el ->
+      val row = el.jsonObject
+      val senderId = row["sender_id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+      val receiverId = row["receiver_id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+      val cid = chatIdFor(senderId, receiverId)
+      val content = row["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+      val readAt = row["read_at"]?.jsonPrimitive?.contentOrNull
+      if (receiverId == uid && readAt.isNullOrBlank()) {
+        unread[cid] = (unread[cid] ?: 0) + 1
+      }
+      if (!byChat.containsKey(cid)) {
+        val parsed = decodeMessageContent(content)
+        byChat[cid] =
+          ChatSummary(
+            chatId = cid,
+            participants = listOf(senderId, receiverId).sorted(),
+            lastMessage = parsed.preview,
+            lastMessageTime = row["created_at"]?.jsonPrimitive?.contentOrNull?.toFirebaseTimestamp(),
+            unreadCount = emptyMap(),
+          )
+      }
+    }
+    return byChat.values.map { summary ->
+      val count = unread[summary.chatId] ?: 0
+      summary.copy(unreadCount = mapOf(uid to count))
     }
   }
 
-  // ---------------- 1-on-1 Direct Messaging & Room Invites ----------------
-
-  fun observeChats(uid: String): Flow<List<ChatSummary>> = callbackFlow {
-    val reg =
-      chatsCol()
-        .whereArrayContains("participants", uid)
-        .addSnapshotListener { snap, err ->
-          if (err != null || snap == null) {
-            trySend(emptyList())
-            return@addSnapshotListener
-          }
-          val chats =
-            snap.documents.map { doc ->
-              val unreadRaw = doc.get("unreadCount") as? Map<*, *>
-              val unreadMap =
-                unreadRaw?.entries?.associate { (k, v) ->
-                  k.toString() to ((v as? Number)?.toInt() ?: 0)
-                } ?: emptyMap()
-              ChatSummary(
-                chatId = doc.id,
-                participants =
-                  (doc.get("participants") as? List<*>)?.mapNotNull { it as? String } ?: emptyList(),
-                lastMessage = doc.getString("lastMessage") ?: "",
-                lastMessageTime = doc.getTimestamp("lastMessageTime"),
-                unreadCount = unreadMap,
-              )
-            }
-          trySend(chats.sortedByDescending { it.lastMessageTime?.seconds ?: 0L })
-        }
-    awaitClose { reg.remove() }
+  fun observeChats(uid: String): Flow<List<ChatSummary>> = flow {
+    emit(loadChats(uid))
+    launchRefreshLoop("direct_messages") { emit(loadChats(uid)) }
   }
 
-  fun observeMessages(chatId: String): Flow<List<ChatMessage>> = callbackFlow {
-    val reg =
-      messagesCol(chatId)
-        .orderBy("timestamp", Query.Direction.ASCENDING)
-        .addSnapshotListener { snap, err ->
-          if (err != null || snap == null) {
-            trySend(emptyList())
-            return@addSnapshotListener
-          }
-          val list =
-            snap.documents.map { doc ->
-              ChatMessage(
-                messageId = doc.id,
-                senderId = doc.getString("senderId") ?: "",
-                type = doc.getString("type") ?: ChatMessage.TYPE_TEXT,
-                text = doc.getString("text") ?: "",
-                roomCode = doc.getString("roomCode"),
-                roomHostName = doc.getString("roomHostName"),
-                trackData = SocialTrack.fromMap(doc.get("trackData") as? Map<*, *>),
-                timestamp = doc.getTimestamp("timestamp"),
-              )
-            }
-          trySend(list)
-        }
-    awaitClose { reg.remove() }
-  }
-
-  suspend fun markChatRead(chatId: String) {
-    val uid = currentUid ?: return
-    runCatching {
-      chatsCol()
-        .document(chatId)
-        .set(mapOf("unreadCount" to mapOf(uid to 0)), SetOptions.merge())
-        .await()
+  private suspend fun loadMessages(chatId: String): List<ChatMessage> {
+    val parts = chatId.split("_")
+    if (parts.size != 2) return emptyList()
+    val (u1, u2) = parts
+    val filter =
+      "or=(and(sender_id.eq.${enc(u1)},receiver_id.eq.${enc(u2)}),and(sender_id.eq.${enc(u2)},receiver_id.eq.${enc(u1)}))"
+    val (code, body) =
+      executeRest("GET", "direct_messages?$filter&select=*&order=created_at.asc&limit=200")
+    if (code !in 200..299) return emptyList()
+    return json.parseToJsonElement(body).jsonArray.mapNotNull { el ->
+      val row = el.jsonObject
+      val msgId = row["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+      val senderId = row["sender_id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+      val content = row["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+      val parsed = decodeMessageContent(content)
+      ChatMessage(
+        messageId = msgId,
+        senderId = senderId,
+        type = parsed.type,
+        text = parsed.text,
+        roomCode = parsed.roomCode,
+        roomHostName = parsed.roomHostName,
+        trackData = parsed.trackData,
+        timestamp = row["created_at"]?.jsonPrimitive?.contentOrNull?.toFirebaseTimestamp(),
+      )
     }
   }
+
+  fun observeMessages(chatId: String): Flow<List<ChatMessage>> = flow {
+    emit(loadMessages(chatId))
+    launchRefreshLoop("direct_messages") { emit(loadMessages(chatId)) }
+  }
+
+  suspend fun markChatRead(chatId: String) =
+    withContext(Dispatchers.IO) {
+      val uid = currentUid ?: return@withContext
+      val parts = chatId.split("_")
+      if (parts.size != 2) return@withContext
+      val otherUid = if (parts[0] == uid) parts[1] else parts[0]
+      runCatching {
+        val body = buildJsonObject { put("read_at", Instant.now().toString()) }.toString()
+        executeRest(
+          "PATCH",
+          "direct_messages?sender_id=eq.${enc(otherUid)}&receiver_id=eq.${enc(uid)}&read_at=is.null",
+          bodyJson = body,
+        )
+        _realtimeRefresh.tryEmit("direct_messages")
+      }
+    }
 
   suspend fun sendTextMessage(friendUid: String, text: String): Result<Unit> =
-    sendChatPayload(
-      friendUid = friendUid,
-      type = ChatMessage.TYPE_TEXT,
-      text = text.trim(),
-      preview = text.trim(),
-    )
+    sendDirectMessageContent(friendUid, text.trim())
 
   suspend fun sendRoomInvite(
     friendUid: String,
     roomCode: String,
     hostName: String,
-  ): Result<Unit> =
-    sendChatPayload(
-      friendUid = friendUid,
-      type = ChatMessage.TYPE_ROOM_INVITE,
-      text = "Invited you to Listen Together room $roomCode",
-      preview = "🎧 Room Invite: $roomCode",
-      roomCode = roomCode,
-      roomHostName = hostName,
-    )
-
-  suspend fun sendTrackShare(friendUid: String, track: SocialTrack): Result<Unit> =
-    sendChatPayload(
-      friendUid = friendUid,
-      type = ChatMessage.TYPE_TRACK_SHARE,
-      text = "${track.title} — ${track.artist}",
-      preview = "🎵 ${track.title}",
-      trackData = track,
-    )
-
-  private suspend fun sendChatPayload(
-    friendUid: String,
-    type: String,
-    text: String,
-    preview: String,
-    roomCode: String? = null,
-    roomHostName: String? = null,
-    trackData: SocialTrack? = null,
-  ): Result<Unit> = runCatching {
-    val uid = currentUid ?: error("Not signed in")
-    val chatId = chatIdFor(uid, friendUid)
-    val now = Timestamp.now()
-    val msgRef = messagesCol(chatId).document()
-    val chatRef = chatsCol().document(chatId)
-
-    val msgData =
-      hashMapOf<String, Any?>(
-        "senderId" to uid,
-        "type" to type,
-        "text" to text,
-        "roomCode" to roomCode,
-        "roomHostName" to roomHostName,
-        "trackData" to trackData?.toMap(),
-        "timestamp" to now,
+  ): Result<Unit> {
+    val payload =
+      json.encodeToString(
+        InvitePayload.serializer(),
+        InvitePayload(roomCode = roomCode, hostName = hostName),
       )
-
-    val batch = firestore.batch()
-    batch.set(msgRef, msgData)
-    batch.set(
-      chatRef,
-      mapOf(
-        "participants" to listOf(uid, friendUid).sorted(),
-        "lastMessage" to preview,
-        "lastMessageTime" to now,
-        "unreadCount" to mapOf(friendUid to FieldValue.increment(1)),
-      ),
-      SetOptions.merge(),
-    )
-    batch.commit().await()
+    return sendDirectMessageContent(friendUid, "$PREFIX_ROOM_INVITE$payload")
   }
 
-  private fun com.google.firebase.firestore.DocumentSnapshot.toSocialUser(): SocialUser {
-    val track = SocialTrack.fromMap(get("currentTrack") as? Map<*, *>)
-    val updatedTs = getTimestamp("updatedAt")?.toDate()?.time ?: (getLong("updatedAt") ?: track?.updatedAt ?: 0L)
+  suspend fun sendTrackShare(friendUid: String, track: SocialTrack): Result<Unit> {
+    val payload =
+      json.encodeToString(
+        TrackSharePayload.serializer(),
+        TrackSharePayload(
+          title = track.title,
+          artist = track.artist,
+          thumbnailUrl = track.thumbnailUrl,
+          videoId = track.videoId,
+        ),
+      )
+    return sendDirectMessageContent(friendUid, "$PREFIX_TRACK_SHARE$payload")
+  }
+
+  private suspend fun sendDirectMessageContent(friendUid: String, content: String): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val uid = currentUid ?: error("Not signed in")
+        val body =
+          buildJsonObject {
+            put("sender_id", uid)
+            put("receiver_id", friendUid)
+            put("content", content)
+          }.toString()
+        val (code, respBody) =
+          executeRest(
+            method = "POST",
+            pathWithQuery = "direct_messages",
+            bodyJson = body,
+            prefer = "return=minimal",
+          )
+        if (code !in 200..299) {
+          error("Failed to send message ($code): $respBody")
+        }
+        _realtimeRefresh.tryEmit("direct_messages")
+        Unit
+      }
+    }
+
+  // ---------------- Realtime WebSocket (Phoenix Channels v1.0.0) ----------------
+
+  private fun connectRealtime() {
+    if (realtimeSocket != null) return
+    val wsUrl =
+      "${baseUrl.replace("https://", "wss://").replace("http://", "ws://")}/realtime/v1/websocket?apikey=$anonKey&vsn=1.0.0"
+    val request = Request.Builder().url(wsUrl).build()
+    realtimeSocket =
+      okHttp.newWebSocket(
+        request,
+        object : WebSocketListener() {
+          override fun onOpen(webSocket: WebSocket, response: Response) {
+            Log.d(TAG, "Realtime WebSocket connected")
+            joinPostgresChannel(webSocket, "direct_messages")
+            joinPostgresChannel(webSocket, "friendships")
+            startHeartbeat(webSocket)
+          }
+
+          override fun onMessage(webSocket: WebSocket, text: String) {
+            handleRealtimeFrame(text)
+          }
+
+          override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            realtimeSocket = null
+            heartbeatJob?.cancel()
+            scheduleReconnect()
+          }
+
+          override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            Log.w(TAG, "Realtime WebSocket failure: ${t.message}")
+            realtimeSocket = null
+            heartbeatJob?.cancel()
+            scheduleReconnect()
+          }
+        },
+      )
+  }
+
+  private fun joinPostgresChannel(webSocket: WebSocket, table: String) {
+    val ref = refCounter.getAndIncrement().toString()
+    val token = accessToken ?: anonKey
+    val envelope =
+      buildJsonObject {
+        put("topic", "realtime:public:$table")
+        put("event", "phx_join")
+        put("ref", ref)
+        put(
+          "payload",
+          buildJsonObject {
+            put("access_token", token)
+            put(
+              "config",
+              buildJsonObject {
+                put(
+                  "postgres_changes",
+                  JsonArray(
+                    listOf(
+                      buildJsonObject {
+                        put("event", "*")
+                        put("schema", "public")
+                        put("table", table)
+                      },
+                    ),
+                  ),
+                )
+              },
+            )
+          },
+        )
+      }.toString()
+    webSocket.send(envelope)
+  }
+
+  private fun startHeartbeat(webSocket: WebSocket) {
+    heartbeatJob?.cancel()
+    heartbeatJob =
+      scope.launch {
+        while (realtimeSocket === webSocket) {
+          delay(HEARTBEAT_INTERVAL_MS)
+          val ref = refCounter.getAndIncrement().toString()
+          val hb =
+            buildJsonObject {
+              put("topic", "phoenix")
+              put("event", "heartbeat")
+              put("payload", buildJsonObject {})
+              put("ref", ref)
+            }.toString()
+          webSocket.send(hb)
+        }
+      }
+  }
+
+  private fun scheduleReconnect() {
+    if (currentUid == null || reconnectJob?.isActive == true) return
+    reconnectJob =
+      scope.launch {
+        delay(5_000L)
+        if (currentUid != null) {
+          connectRealtime()
+        }
+      }
+  }
+
+  private fun disconnectRealtime() {
+    reconnectJob?.cancel()
+    heartbeatJob?.cancel()
+    realtimeSocket?.close(1000, "Signed out")
+    realtimeSocket = null
+  }
+
+  private fun handleRealtimeFrame(text: String) {
+    runCatching {
+      val root = json.parseToJsonElement(text).jsonObject
+      val event = root["event"]?.jsonPrimitive?.contentOrNull ?: return
+      if (event != "postgres_changes") return
+      val data = root["payload"]?.jsonObject?.get("data")?.jsonObject ?: return
+      val table = data["table"]?.jsonPrimitive?.contentOrNull ?: return
+      val changeType = data["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+      _realtimeRefresh.tryEmit(table)
+
+      if (table == "direct_messages" && changeType == "INSERT") {
+        val record = data["record"]?.jsonObject ?: return
+        val msgId = record["id"]?.jsonPrimitive?.contentOrNull ?: return
+        val senderId = record["sender_id"]?.jsonPrimitive?.contentOrNull ?: return
+        val receiverId = record["receiver_id"]?.jsonPrimitive?.contentOrNull ?: return
+        val content = record["content"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (receiverId == currentUid) {
+          val parsed = decodeMessageContent(content)
+          scope.launch {
+            val sender = profileCache[senderId] ?: getUser(senderId)
+            _incomingMessages.emit(
+              IncomingDirectMessage(
+                messageId = msgId,
+                senderId = senderId,
+                receiverId = receiverId,
+                senderName = sender?.displayName?.ifBlank { sender.handle } ?: "Friend",
+                senderHandle = sender?.handle.orEmpty(),
+                senderAvatarUrl = sender?.photoUrl,
+                previewText = parsed.preview,
+              ),
+            )
+          }
+        }
+      }
+    }
+  }
+
+  private suspend fun launchRefreshLoop(vararg tables: String, onRefresh: suspend () -> Unit) {
+    val targetSet = tables.toSet()
+    kotlinx.coroutines.coroutineScope {
+      val pollJob =
+        launch {
+          while (true) {
+            delay(POLL_FALLBACK_MS)
+            onRefresh()
+          }
+        }
+      try {
+        _realtimeRefresh.collect { changedTable ->
+          if (changedTable in targetSet) {
+            onRefresh()
+          }
+        }
+      } finally {
+        pollJob.cancel()
+      }
+    }
+  }
+
+  // ---------------- Serialization & Parsing Helpers ----------------
+
+  @Serializable
+  private data class InvitePayload(
+    @SerialName("room_code") val roomCode: String,
+    @SerialName("host_name") val hostName: String,
+  )
+
+  @Serializable
+  private data class TrackSharePayload(
+    val title: String,
+    val artist: String,
+    @SerialName("thumbnail_url") val thumbnailUrl: String = "",
+    @SerialName("video_id") val videoId: String = "",
+  )
+
+  private data class ParsedContent(
+    val type: String,
+    val text: String,
+    val preview: String,
+    val roomCode: String? = null,
+    val roomHostName: String? = null,
+    val trackData: SocialTrack? = null,
+  )
+
+  private fun decodeMessageContent(content: String): ParsedContent {
+    return when {
+      content.startsWith(PREFIX_ROOM_INVITE) -> {
+        val raw = content.removePrefix(PREFIX_ROOM_INVITE)
+        val inv = runCatching { json.decodeFromString(InvitePayload.serializer(), raw) }.getOrNull()
+        if (inv != null) {
+          ParsedContent(
+            type = ChatMessage.TYPE_ROOM_INVITE,
+            text = "Invited you to Listen Together room ${inv.roomCode}",
+            preview = "Room Invite: ${inv.roomCode}",
+            roomCode = inv.roomCode,
+            roomHostName = inv.hostName,
+          )
+        } else {
+          ParsedContent(ChatMessage.TYPE_TEXT, content, content)
+        }
+      }
+      content.startsWith(PREFIX_TRACK_SHARE) -> {
+        val raw = content.removePrefix(PREFIX_TRACK_SHARE)
+        val tr = runCatching { json.decodeFromString(TrackSharePayload.serializer(), raw) }.getOrNull()
+        if (tr != null) {
+          ParsedContent(
+            type = ChatMessage.TYPE_TRACK_SHARE,
+            text = "${tr.title} — ${tr.artist}",
+            preview = "Shared track: ${tr.title}",
+            trackData =
+              SocialTrack(
+                title = tr.title,
+                artist = tr.artist,
+                thumbnailUrl = tr.thumbnailUrl,
+                videoId = tr.videoId,
+              ),
+          )
+        } else {
+          ParsedContent(ChatMessage.TYPE_TEXT, content, content)
+        }
+      }
+      else -> ParsedContent(ChatMessage.TYPE_TEXT, content, content)
+    }
+  }
+
+  private fun JsonObject.toSocialUser(): SocialUser {
+    val uid = this["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val lastSeenMs =
+      this["last_seen"]?.jsonPrimitive?.contentOrNull?.let {
+        runCatching { Instant.parse(it).toEpochMilli() }.getOrDefault(0L)
+      } ?: 0L
+    val isPlaying = this["is_playing"]?.jsonPrimitive?.booleanOrNull ?: false
+    val title = this["song_title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val artist = this["artist"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val thumb = this["thumbnail_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val videoId = this["video_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val track =
+      if (videoId.isNotBlank() || title.isNotBlank()) {
+        SocialTrack(
+          title = title,
+          artist = artist,
+          thumbnailUrl = thumb,
+          videoId = videoId,
+          updatedAt = lastSeenMs,
+        )
+      } else {
+        null
+      }
+    val isOnlineRecent =
+      lastSeenMs > 0L && (System.currentTimeMillis() - lastSeenMs) <= FriendEntry.PRESENCE_TIMEOUT_MS
     return SocialUser(
-      uid = getString("uid") ?: id,
-      handle = getString("handle") ?: "",
-      displayName = getString("displayName") ?: "",
-      photoUrl = getString("photoUrl"),
-      friendCode = getString("friendCode") ?: generateFriendCode(id),
-      isOnline = getBoolean("isOnline") ?: false,
-      isPlaying = getBoolean("isPlaying") ?: false,
-      songTitle = getString("songTitle") ?: track?.title.orEmpty(),
-      artist = getString("artist") ?: track?.artist.orEmpty(),
-      thumbnailUrl = getString("thumbnailUrl") ?: track?.thumbnailUrl.orEmpty(),
-      roomCode = getString("roomCode"),
-      updatedAt = updatedTs,
+      uid = uid,
+      handle = this["username"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+      displayName = this["display_name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+      photoUrl = this["avatar_url"]?.jsonPrimitive?.contentOrNull,
+      friendCode =
+        this["friend_code"]?.jsonPrimitive?.contentOrNull?.ifBlank { generateFriendCode(uid) }
+          ?: generateFriendCode(uid),
+      isOnline = isOnlineRecent,
+      isPlaying = isPlaying,
+      songTitle = title,
+      artist = artist,
+      thumbnailUrl = thumb,
+      roomCode = this["room_code"]?.jsonPrimitive?.contentOrNull,
+      updatedAt = lastSeenMs,
       currentTrack = track,
-      fcmToken = getString("fcmToken"),
     )
   }
+
+  private fun String.toFirebaseTimestamp(): Timestamp? =
+    runCatching { Timestamp(Date.from(Instant.parse(this))) }.getOrNull()
 }

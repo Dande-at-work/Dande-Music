@@ -68,6 +68,9 @@ constructor(
     combine(_friends) { (list) -> list.any { it.isActivelyListening } }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+  val incomingMessages: kotlinx.coroutines.flow.SharedFlow<IncomingDirectMessage> =
+    repository.incomingMessages
+
   private var userObserversJob: Job? = null
   private var chatMessagesJob: Job? = null
   private var lastSyncedVideoId: String? = null

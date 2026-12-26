@@ -173,3 +173,14 @@ fun chatIdFor(uid1: String, uid2: String): String {
 fun normalizeHandle(raw: String): String {
   return raw.trim().removePrefix("@").lowercase().replace(Regex("[^a-z0-9._]"), "")
 }
+
+/** Live incoming personal message event emitted by Supabase Realtime for the global top banner. */
+data class IncomingDirectMessage(
+  val messageId: String,
+  val senderId: String,
+  val receiverId: String,
+  val senderName: String,
+  val senderHandle: String = "",
+  val senderAvatarUrl: String? = null,
+  val previewText: String,
+)

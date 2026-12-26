@@ -84,6 +84,18 @@ android {
     buildConfigField("long", "DISCORD_APPLICATION_ID_LONG", "${discordApplicationIdLong}L")
     buildConfigField("String", "DISCORD_REDIRECT_SCHEME", "\"$discordRedirectScheme\"")
     manifestPlaceholders["discordRedirectScheme"] = discordRedirectScheme
+
+    // Supabase Social & Direct Messaging (public anon key only; never embed service_role)
+    val supabaseUrl =
+      localProperties.getProperty("SUPABASE_URL")
+        ?: System.getenv("SUPABASE_URL")
+        ?: "https://jrshskcdfajokdhhubap.supabase.co"
+    val supabaseAnonKey =
+      localProperties.getProperty("SUPABASE_ANON_KEY")
+        ?: System.getenv("SUPABASE_ANON_KEY")
+        ?: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impyc2hza2NkZmFqb2tkaGh1YmFwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgyOTM0MjcsImV4cCI6MjExMzg2OTQyN30.umLUtS73g1-X5MdjsY-tYGUvzjNRT4QRMXqobJWsZc0"
+    buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
+    buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
   }
 
   flavorDimensions += listOf("abi", "variant")

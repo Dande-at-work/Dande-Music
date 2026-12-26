@@ -45,3 +45,9 @@ PixelMusic-main/
 
 # Rust build artifacts
 rust/target/
+
+# Local secrets & Supabase CLI temp files
+.env.local
+.env*.local
+supabase/.temp/
+

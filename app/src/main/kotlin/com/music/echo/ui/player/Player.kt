@@ -1782,7 +1782,7 @@ fun BottomSheetPlayer(
             }
             Toast.makeText(context, "Song disliked. Skipped to next track.", Toast.LENGTH_SHORT)
               .show()
-            playerConnection.player.seekToNext()
+            playerConnection.seekToNext()
           }
         }
       }
@@ -1843,7 +1843,7 @@ fun BottomSheetPlayer(
               if (isCasting && castHandler != null) {
                 castHandler.seekTo(targetMs)
               } else {
-                playerConnection.player.seekTo(targetMs)
+                playerConnection.seekTo(targetMs)
               }
             },
           )

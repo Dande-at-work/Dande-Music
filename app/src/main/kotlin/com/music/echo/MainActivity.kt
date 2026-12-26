@@ -2159,6 +2159,38 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier.align(Alignment.BottomCenter),
           )
 
+          var activeIncomingMessage by
+            remember { mutableStateOf<echo.music.iad1tya.social.IncomingDirectMessage?>(null) }
+          LaunchedEffect(socialViewModel) {
+            socialViewModel.incomingMessages.collect { incoming ->
+              val currentEntry = navController.currentBackStackEntry
+              val activeRoute = currentEntry?.destination?.route
+              val activeFriendUid = currentEntry?.arguments?.getString("friendUid")
+              val isViewingSameChat =
+                activeRoute?.startsWith("social/chat/") == true &&
+                  activeFriendUid == incoming.senderId
+              if (!isViewingSameChat) {
+                activeIncomingMessage = incoming
+              }
+            }
+          }
+          echo.music.iad1tya.ui.screens.social.IncomingMessageBanner(
+            message = activeIncomingMessage,
+            onDismiss = { activeIncomingMessage = null },
+            onClick = { msg ->
+              activeIncomingMessage = null
+              if (playerBottomSheetState.isExpanded) {
+                playerBottomSheetState.collapseSoft()
+              }
+              val encodedName =
+                java.net.URLEncoder.encode(msg.senderName.ifBlank { "Friend" }, "UTF-8")
+              navController.navigate("social/chat/${msg.senderId}/$encodedName") {
+                launchSingleTop = true
+              }
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+          )
+
           if (showAudioDeviceBottomSheet) {
             AudioDeviceBottomSheet(onDismiss = { showAudioDeviceBottomSheet = false })
           }
