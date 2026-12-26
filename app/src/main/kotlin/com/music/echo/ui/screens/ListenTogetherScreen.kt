@@ -471,6 +471,65 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
     } else {
 
       item {
+        val isNothing = MaterialTheme.isNothingTheme
+        val nothingTokens = MaterialTheme.nothing
+        Surface(
+          onClick = { navController.navigate("social/friends") },
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 20.dp),
+          color = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.secondaryContainer,
+          border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box(
+              modifier =
+                Modifier.size(40.dp)
+                  .clip(CircleShape)
+                  .background(
+                    (if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary)
+                      .copy(alpha = 0.16f),
+                  ),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                painter = painterResource(R.drawable.group),
+                contentDescription = "Friends",
+                tint = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Friends",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+              )
+              Text(
+                text = "See who's listening now & chat 1-on-1",
+                style = MaterialTheme.typography.bodySmall,
+                color =
+                  if (isNothing) nothingTokens.textSecondary
+                  else MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Icon(
+              painter = painterResource(R.drawable.arrow_forward),
+              contentDescription = null,
+              tint = if (isNothing) nothingTokens.textSecondary else MaterialTheme.colorScheme.onSecondaryContainer,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+      }
+
+      item {
         JoinCreateRoomSection(
           usernameInput = usernameInput,
           onUsernameChange = { usernameInput = it },

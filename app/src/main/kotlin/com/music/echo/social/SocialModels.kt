@@ -95,13 +95,24 @@ data class FriendEntry(
   val effectiveUpdatedAt: Long
     get() = if (updatedAt > 0L) updatedAt else currentTrack?.updatedAt ?: 0L
 
+  val isActuallyOnline: Boolean
+    get() {
+      val ts = effectiveUpdatedAt
+      if (ts <= 0L) return false
+      return (System.currentTimeMillis() - ts) <= PRESENCE_TIMEOUT_MS && (isOnline || isPlaying)
+    }
+
   val isActivelyListening: Boolean
     get() {
       if (!isPlaying || effectiveTitle.isBlank()) return false
       val ts = effectiveUpdatedAt
-      if (ts <= 0L) return true
-      return (System.currentTimeMillis() - ts) <= 5L * 60L * 1000L
+      if (ts <= 0L) return false
+      return (System.currentTimeMillis() - ts) <= PRESENCE_TIMEOUT_MS
     }
+
+  companion object {
+    const val PRESENCE_TIMEOUT_MS = 3L * 60L * 1000L
+  }
 }
 
 fun generateFriendCode(uid: String): String {
@@ -117,14 +128,14 @@ fun generateFriendCode(uid: String): String {
 }
 
 fun formatLastActive(updatedAtMs: Long): String {
-  if (updatedAtMs <= 0L) return "Idle"
+  if (updatedAtMs <= 0L) return "Offline"
   val diffMs = (System.currentTimeMillis() - updatedAtMs).coerceAtLeast(0L)
   val mins = diffMs / 60_000L
   return when {
-    mins < 1L -> "Idle"
-    mins < 60L -> "Last active ${mins}m ago"
-    mins < 24L * 60L -> "Last active ${mins / 60L}h ago"
-    else -> "Last active ${mins / (24L * 60L)}d ago"
+    mins < 3L -> "Idle"
+    mins < 60L -> "Last seen ${mins}m ago"
+    mins < 24L * 60L -> "Last seen ${mins / 60L}h ago"
+    else -> "Last seen ${mins / (24L * 60L)}d ago"
   }
 }
 

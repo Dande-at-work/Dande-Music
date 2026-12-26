@@ -1018,12 +1018,36 @@ constructor(
           }
         }
         PlaybackActions.SKIP_NEXT -> {
-          Timber.tag(TAG).d("Guest: SKIP_NEXT")
+          Timber.tag(TAG).d("Remote/Guest: SKIP_NEXT (isHost=$isHost)")
           connection.seekToNext()
+          if (isHost && allowParticipantControl) {
+            scope.launch {
+              delay(150)
+              player.currentMetadata?.let { meta ->
+                lastSyncedTrackId = meta.id
+                sendTrackChangeInternal(meta)
+                if (player.playWhenReady) {
+                  client.sendPlaybackAction(PlaybackActions.PLAY, position = player.currentPosition)
+                }
+              }
+            }
+          }
         }
         PlaybackActions.SKIP_PREV -> {
-          Timber.tag(TAG).d("Guest: SKIP_PREV")
+          Timber.tag(TAG).d("Remote/Guest: SKIP_PREV (isHost=$isHost)")
           connection.seekToPrevious()
+          if (isHost && allowParticipantControl) {
+            scope.launch {
+              delay(150)
+              player.currentMetadata?.let { meta ->
+                lastSyncedTrackId = meta.id
+                sendTrackChangeInternal(meta)
+                if (player.playWhenReady) {
+                  client.sendPlaybackAction(PlaybackActions.PLAY, position = player.currentPosition)
+                }
+              }
+            }
+          }
         }
         PlaybackActions.QUEUE_ADD -> {
           val track = action.trackInfo

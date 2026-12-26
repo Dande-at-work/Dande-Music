@@ -355,13 +355,12 @@ fun FriendsAndChatsScreen(
                 }
               }
 
-              item {
-                Text(
-                  text = "Friends Activity (${friends.size})",
-                  style = MaterialTheme.typography.labelLarge,
-                  color = textSecondary,
-                )
-              }
+              val activeFriends =
+                friends.filter { it.isActivelyListening || it.isActuallyOnline || !it.roomCode.isNullOrBlank() }
+              val offlineFriends =
+                friends.filterNot { it.isActivelyListening || it.isActuallyOnline || !it.roomCode.isNullOrBlank() }
+              val playerConnection = LocalPlayerConnection.current
+              val listenTogetherManager = LocalListenTogetherManager.current
 
               if (friends.isEmpty()) {
                 item {
@@ -372,34 +371,79 @@ fun FriendsAndChatsScreen(
                   )
                 }
               } else {
-                items(friends, key = { it.friendUid }) { friend ->
-                  val playerConnection = LocalPlayerConnection.current
-                  val listenTogetherManager = LocalListenTogetherManager.current
-                  FriendRow(
-                    friend = friend,
-                    cardColor = cardColor,
-                    cardBorder = cardBorder,
-                    accentColor = accentColor,
-                    textPrimary = textPrimary,
-                    textSecondary = textSecondary,
-                    onClick = {
-                      val encodedName = URLEncoder.encode(friend.displayName.ifBlank { friend.handle }, "UTF-8")
-                      navController.navigate("social/chat/${friend.friendUid}/$encodedName")
-                    },
-                    onPlayTrack = { videoId ->
-                      if (videoId.isNotBlank()) {
-                        playerConnection?.playQueue(
-                          YouTubeQueue(endpoint = WatchEndpoint(videoId = videoId)),
-                        )
-                      }
-                    },
-                    onJoinRoom = { roomCode ->
-                      val myName = currentUser?.displayName?.ifBlank { currentUser?.handle } ?: "Listener"
-                      listenTogetherManager?.connect()
-                      listenTogetherManager?.joinRoom(roomCode, myName)
-                      navController.navigate("listen_together_from_topbar")
-                    },
-                  )
+                if (activeFriends.isNotEmpty()) {
+                  item {
+                    Text(
+                      text = "Active Now · ${activeFriends.size}",
+                      style = MaterialTheme.typography.labelLarge,
+                      fontWeight = FontWeight.Bold,
+                      color = Color(0xFF22C55E),
+                    )
+                  }
+                  items(activeFriends, key = { "active_${it.friendUid}" }) { friend ->
+                    FriendRow(
+                      friend = friend,
+                      cardColor = cardColor,
+                      cardBorder = cardBorder,
+                      accentColor = accentColor,
+                      textPrimary = textPrimary,
+                      textSecondary = textSecondary,
+                      onClick = {
+                        val encodedName = URLEncoder.encode(friend.displayName.ifBlank { friend.handle }, "UTF-8")
+                        navController.navigate("social/chat/${friend.friendUid}/$encodedName")
+                      },
+                      onPlayTrack = { videoId ->
+                        if (videoId.isNotBlank()) {
+                          playerConnection?.playQueue(
+                            YouTubeQueue(endpoint = WatchEndpoint(videoId = videoId)),
+                          )
+                        }
+                      },
+                      onJoinRoom = { roomCode ->
+                        val myName = currentUser?.displayName?.ifBlank { currentUser?.handle } ?: "Listener"
+                        listenTogetherManager?.connect()
+                        listenTogetherManager?.joinRoom(roomCode, myName)
+                        navController.navigate("listen_together_from_topbar")
+                      },
+                    )
+                  }
+                }
+
+                if (offlineFriends.isNotEmpty()) {
+                  item {
+                    Text(
+                      text = "Offline · ${offlineFriends.size}",
+                      style = MaterialTheme.typography.labelLarge,
+                      color = textSecondary,
+                    )
+                  }
+                  items(offlineFriends, key = { "offline_${it.friendUid}" }) { friend ->
+                    FriendRow(
+                      friend = friend,
+                      cardColor = cardColor,
+                      cardBorder = cardBorder,
+                      accentColor = accentColor,
+                      textPrimary = textPrimary,
+                      textSecondary = textSecondary,
+                      onClick = {
+                        val encodedName = URLEncoder.encode(friend.displayName.ifBlank { friend.handle }, "UTF-8")
+                        navController.navigate("social/chat/${friend.friendUid}/$encodedName")
+                      },
+                      onPlayTrack = { videoId ->
+                        if (videoId.isNotBlank()) {
+                          playerConnection?.playQueue(
+                            YouTubeQueue(endpoint = WatchEndpoint(videoId = videoId)),
+                          )
+                        }
+                      },
+                      onJoinRoom = { roomCode ->
+                        val myName = currentUser?.displayName?.ifBlank { currentUser?.handle } ?: "Listener"
+                        listenTogetherManager?.connect()
+                        listenTogetherManager?.joinRoom(roomCode, myName)
+                        navController.navigate("listen_together_from_topbar")
+                      },
+                    )
+                  }
                 }
               }
             }
@@ -687,6 +731,7 @@ private fun FriendRow(
   onJoinRoom: (String) -> Unit,
 ) {
   val isListening = friend.isActivelyListening
+  val isOnline = friend.isActuallyOnline
   val roomCode = friend.roomCode?.takeIf { it.isNotBlank() }
   val title = friend.effectiveTitle
   val artist = friend.effectiveArtist
@@ -715,36 +760,60 @@ private fun FriendRow(
               color = accentColor,
             )
           }
-          Box(
-            modifier =
-              Modifier.size(12.dp)
-                .align(Alignment.BottomEnd)
-                .clip(CircleShape)
-                .background(
-                  when {
-                    isListening -> Color(0xFF22C55E)
-                    friend.isOnline -> Color(0xFFF59E0B)
-                    else -> Color(0xFF6B7280)
-                  },
-                ),
-          )
+          if (isListening || isOnline) {
+            Box(
+              modifier =
+                Modifier.size(12.dp)
+                  .align(Alignment.BottomEnd)
+                  .clip(CircleShape)
+                  .background(if (isListening) Color(0xFF22C55E) else Color(0xFFF59E0B)),
+            )
+          }
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-          Text(
-            text = friend.displayName.ifBlank { friend.handle },
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = friend.displayName.ifBlank { friend.handle },
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = textPrimary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+            if (roomCode != null) {
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color(0xFF22C55E).copy(alpha = 0.18f),
+              ) {
+                Text(
+                  text = "In a Room",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = Color(0xFF22C55E),
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+              }
+            }
+          }
           Text(
             text =
-              if (isListening) "Listening now"
-              else formatLastActive(friend.effectiveUpdatedAt),
+              when {
+                isListening -> "Listening to Dande Music"
+                isOnline -> "Idle · @${friend.handle}"
+                else -> formatLastActive(friend.effectiveUpdatedAt)
+              },
             style = MaterialTheme.typography.bodySmall,
-            color = if (isListening) Color(0xFF22C55E) else textSecondary,
+            color =
+              when {
+                isListening -> Color(0xFF22C55E)
+                isOnline -> Color(0xFFF59E0B)
+                else -> textSecondary
+              },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
@@ -765,13 +834,10 @@ private fun FriendRow(
         Surface(
           color = accentColor.copy(alpha = 0.10f),
           shape = RoundedCornerShape(12.dp),
-          modifier =
-            Modifier.fillMaxWidth().clickable(enabled = videoId.isNotBlank()) {
-              onPlayTrack(videoId)
-            },
+          modifier = Modifier.fillMaxWidth(),
         ) {
           Row(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
@@ -780,12 +846,12 @@ private fun FriendRow(
                 model = thumb,
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(8.dp)),
+                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(8.dp)),
               )
             } else {
               Box(
                 modifier =
-                  Modifier.size(42.dp)
+                  Modifier.size(46.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(accentColor.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center,
@@ -794,24 +860,26 @@ private fun FriendRow(
                   painter = painterResource(R.drawable.music_note),
                   contentDescription = null,
                   tint = accentColor,
-                  modifier = Modifier.size(20.dp),
+                  modifier = Modifier.size(22.dp),
                 )
               }
             }
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = if (artist.isNotBlank()) "Listening to $title — $artist" else "Listening to $title",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
                 color = textPrimary,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
-              if (videoId.isNotBlank()) {
+              if (artist.isNotBlank()) {
                 Text(
-                  text = "Tap to play",
-                  style = MaterialTheme.typography.labelSmall,
-                  color = accentColor,
+                  text = artist,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = textSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
             }
@@ -831,9 +899,22 @@ private fun FriendRow(
           modifier = Modifier.fillMaxWidth(),
         ) {
           Text(
-            text = "Join Room · $roomCode",
+            text = "Join",
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.Bold,
+          )
+        }
+      } else if (isListening && videoId.isNotBlank()) {
+        OutlinedButton(
+          onClick = { onPlayTrack(videoId) },
+          shape = RoundedCornerShape(999.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Text(
+            text = "Play Track",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = accentColor,
           )
         }
       }

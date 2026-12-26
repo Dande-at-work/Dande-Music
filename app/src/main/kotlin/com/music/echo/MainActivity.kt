@@ -1212,6 +1212,28 @@ class MainActivity : ComponentActivity() {
           )
         }
 
+        LaunchedEffect(socialViewModel) {
+          while (true) {
+            kotlinx.coroutines.delay(75_000L)
+            socialViewModel.heartbeatPresence()
+          }
+        }
+
+        val presenceLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        DisposableEffect(presenceLifecycleOwner, socialViewModel) {
+          val observer =
+            androidx.lifecycle.LifecycleEventObserver { _, event ->
+              when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP,
+                androidx.lifecycle.Lifecycle.Event.ON_DESTROY -> socialViewModel.markOffline()
+                androidx.lifecycle.Lifecycle.Event.ON_START -> socialViewModel.heartbeatPresence()
+                else -> {}
+              }
+            }
+          presenceLifecycleOwner.lifecycle.addObserver(observer)
+          onDispose { presenceLifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
         val hasDockedPlayerAccessory =
           useFloatingNavBar && mediaMetadata != null && !showRail && shouldShowNavigationBar
 

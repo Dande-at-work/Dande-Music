@@ -283,6 +283,17 @@ constructor(
     }
   }
 
+  fun heartbeatPresence() {
+    if (_uid.value == null || _needsOnboarding.value) return
+    viewModelScope.launch { repository.heartbeatPresence() }
+  }
+
+  fun markOffline() {
+    if (_uid.value == null) return
+    lastSyncedPresenceKey = null
+    viewModelScope.launch { repository.markOffline() }
+  }
+
   fun clearError() {
     _errorMessage.value = null
   }

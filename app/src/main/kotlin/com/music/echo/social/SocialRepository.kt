@@ -153,7 +153,45 @@ constructor(
   suspend fun setOnlineStatus(isOnline: Boolean) {
     val uid = currentUid ?: return
     runCatching {
-      usersCol().document(uid).set(mapOf("isOnline" to isOnline), SetOptions.merge()).await()
+      val payload =
+        hashMapOf<String, Any?>(
+          "isOnline" to isOnline,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      if (!isOnline) {
+        payload["isPlaying"] = false
+      }
+      usersCol().document(uid).set(payload, SetOptions.merge()).await()
+    }
+  }
+
+  suspend fun heartbeatPresence() {
+    val uid = currentUid ?: return
+    runCatching {
+      usersCol()
+        .document(uid)
+        .set(
+          mapOf("isOnline" to true, "updatedAt" to FieldValue.serverTimestamp()),
+          SetOptions.merge(),
+        )
+        .await()
+    }
+  }
+
+  suspend fun markOffline() {
+    val uid = currentUid ?: return
+    runCatching {
+      usersCol()
+        .document(uid)
+        .set(
+          mapOf(
+            "isOnline" to false,
+            "isPlaying" to false,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+          SetOptions.merge(),
+        )
+        .await()
     }
   }
 
