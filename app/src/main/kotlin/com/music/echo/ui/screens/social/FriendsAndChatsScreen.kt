@@ -293,6 +293,8 @@ fun FriendsAndChatsScreen(
           }
 
           if (selectedTab == 0) {
+            val playerConnection = LocalPlayerConnection.current
+            val listenTogetherManager = LocalListenTogetherManager.current
             LazyColumn(
               modifier = Modifier.fillMaxSize(),
               contentPadding = PaddingValues(16.dp),
@@ -359,8 +361,6 @@ fun FriendsAndChatsScreen(
                 friends.filter { it.isActivelyListening || it.isActuallyOnline || !it.roomCode.isNullOrBlank() }
               val offlineFriends =
                 friends.filterNot { it.isActivelyListening || it.isActuallyOnline || !it.roomCode.isNullOrBlank() }
-              val playerConnection = LocalPlayerConnection.current
-              val listenTogetherManager = LocalListenTogetherManager.current
 
               if (friends.isEmpty()) {
                 item {
