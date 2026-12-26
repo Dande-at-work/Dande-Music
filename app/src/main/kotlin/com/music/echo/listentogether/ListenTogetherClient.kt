@@ -137,6 +137,9 @@ sealed class ListenTogetherEvent {
 
   data class ChatMessageReceived(val payload: ChatMessagePayload) : ListenTogetherEvent()
 
+  data class GuestControlReceived(val senderUserId: String, val payload: PlaybackActionPayload) :
+    ListenTogetherEvent()
+
   data class LocalSuggestionApproved(val payload: SuggestionReceivedPayload) : ListenTogetherEvent()
 
   data class RoomSettingsChanged(val allowParticipantControl: Boolean) : ListenTogetherEvent()
@@ -146,6 +149,7 @@ sealed class ListenTogetherEvent {
 class ListenTogetherClient @Inject constructor(private val context: Context) {
   companion object {
     private const val TAG = "ListenTogether"
+    const val HIDDEN_GUEST_CTRL_PREFIX = "__DANDE_CTRL__:"
     private val DEFAULT_SERVER_URL = ListenTogetherServers.defaultServerUrl
     private const val MAX_RECONNECT_ATTEMPTS = 15
     private const val INITIAL_RECONNECT_DELAY_MS = 1000L
@@ -211,6 +215,8 @@ class ListenTogetherClient @Inject constructor(private val context: Context) {
 
   private val _rtt = MutableStateFlow(0L)
   val rtt: StateFlow<Long> = _rtt.asStateFlow()
+  val latestRttMs: Long
+    get() = _rtt.value
 
   init {
     setInstance(this)
@@ -1257,6 +1263,25 @@ class ListenTogetherClient @Inject constructor(private val context: Context) {
             codec.decodePayload(msgType, payloadBytes, detectedFormat) as? ChatMessagePayload
               ?: return
 
+          if (payload.message.startsWith(HIDDEN_GUEST_CTRL_PREFIX)) {
+            val rawJson = payload.message.removePrefix(HIDDEN_GUEST_CTRL_PREFIX)
+            val decoded =
+              runCatching { json.decodeFromString(PlaybackActionPayload.serializer(), rawJson) }
+                .getOrNull()
+            if (decoded != null) {
+              log(LogLevel.DEBUG, "Hidden guest control received", "From: ${payload.userId}, action: ${decoded.action}")
+              scope.launch {
+                _events.emit(
+                  ListenTogetherEvent.GuestControlReceived(
+                    senderUserId = payload.userId,
+                    payload = decoded,
+                  ),
+                )
+              }
+            }
+            return
+          }
+
           if (payload.message.startsWith("\u200B[RPLY:")) {
             try {
               val endIdx = payload.message.indexOf("]\u200B")
@@ -1452,6 +1477,12 @@ class ListenTogetherClient @Inject constructor(private val context: Context) {
     queue: List<TrackInfo>? = null,
     queueTitle: String? = null,
     volume: Float? = null,
+    serverTime: Long? =
+      if (action == PlaybackActions.PLAY || action == PlaybackActions.SEEK) {
+        System.currentTimeMillis()
+      } else {
+        null
+      },
   ) {
     val canControl =
       _role.value == RoomRole.HOST ||
@@ -1471,8 +1502,47 @@ class ListenTogetherClient @Inject constructor(private val context: Context) {
         queue,
         queueTitle,
         volume,
+        serverTime,
       ),
     )
+  }
+
+  /**
+   * Sends a guest playback control command over both PLAYBACK_ACTION and a raw JSON CHAT frame
+   * (bypassing Protobuf conversion because MessageCodec does not serialize ChatPayload in Protobuf).
+   */
+  fun sendHiddenGuestControl(payload: PlaybackActionPayload) {
+    if (!isInRoom) {
+      log(LogLevel.ERROR, "Cannot send hidden guest control", "Not in room")
+      return
+    }
+    val enrichedPayload =
+      if (
+        payload.serverTime == null &&
+          (payload.action == PlaybackActions.PLAY || payload.action == PlaybackActions.SEEK)
+      ) {
+        payload.copy(serverTime = System.currentTimeMillis())
+      } else {
+        payload
+      }
+
+    sendMessage(MessageTypes.PLAYBACK_ACTION, enrichedPayload)
+
+    try {
+      val controlText =
+        HIDDEN_GUEST_CTRL_PREFIX +
+          json.encodeToString(PlaybackActionPayload.serializer(), enrichedPayload)
+      val chatElement =
+        json.encodeToJsonElement(ChatPayload.serializer(), ChatPayload(controlText))
+      val rawEnvelope =
+        json.encodeToString(Message.serializer(), Message(MessageTypes.CHAT, chatElement))
+      val sent = webSocket?.send(rawEnvelope) ?: false
+      if (!sent) {
+        log(LogLevel.ERROR, "Failed to send raw JSON hidden guest control", enrichedPayload.action)
+      }
+    } catch (e: Exception) {
+      log(LogLevel.ERROR, "Error encoding hidden guest control", e.message)
+    }
   }
 
   fun sendChatMessage(message: String, replyTo: RepliedMessage? = null) {

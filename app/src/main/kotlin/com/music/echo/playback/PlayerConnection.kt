@@ -240,6 +240,7 @@ class PlayerConnection(
   var onSkipPrevious: (() -> Unit)? = null
   var onSkipNext: (() -> Unit)? = null
   var onSeek: ((Long) -> Unit)? = null
+  var onGuestPlaybackCommand: ((String, Long?) -> Boolean)? = null
 
   private var attachedPlayer: Player? = null
 
@@ -421,6 +422,12 @@ class PlayerConnection(
       } else if (lanSync.isRemoteControlling.value) {
         lanSync.togglePlayRemote()
       } else {
+        if (!allowInternalSync) {
+          val cmd =
+            if (player.playWhenReady) echo.music.iad1tya.listentogether.PlaybackActions.PAUSE
+            else echo.music.iad1tya.listentogether.PlaybackActions.PLAY
+          if (onGuestPlaybackCommand?.invoke(cmd, player.currentPosition) == true) return
+        }
         player.togglePlayPause()
       }
     } catch (e: Exception) {
@@ -436,6 +443,15 @@ class PlayerConnection(
       } else if (lanSync.isRemoteControlling.value) {
         lanSync.playRemote()
       } else {
+        if (
+          !allowInternalSync &&
+            onGuestPlaybackCommand?.invoke(
+              echo.music.iad1tya.listentogether.PlaybackActions.PLAY,
+              player.currentPosition,
+            ) == true
+        ) {
+          return
+        }
         if (player.playbackState == Player.STATE_IDLE) {
           player.prepare()
         }
@@ -454,6 +470,15 @@ class PlayerConnection(
       } else if (lanSync.isRemoteControlling.value) {
         lanSync.pauseRemote()
       } else {
+        if (
+          !allowInternalSync &&
+            onGuestPlaybackCommand?.invoke(
+              echo.music.iad1tya.listentogether.PlaybackActions.PAUSE,
+              player.currentPosition,
+            ) == true
+        ) {
+          return
+        }
         player.playWhenReady = false
       }
     } catch (e: Exception) {
@@ -472,6 +497,15 @@ class PlayerConnection(
         castHandler.seekTo(position)
       } else if (lanSync.isRemoteControlling.value) {
         lanSync.seekRemote(position)
+      } else if (
+        !allowInternalSync &&
+          onShownItem &&
+          onGuestPlaybackCommand?.invoke(
+            echo.music.iad1tya.listentogether.PlaybackActions.SEEK,
+            position,
+          ) == true
+      ) {
+        return
       } else if (onShownItem && mixShownItem() != null) {
         // The bar is the next song's, shown during a mix before the player is on it.
         player.seekTo(player.nextMediaItemIndex, position)
@@ -497,6 +531,15 @@ class PlayerConnection(
       }
       if (lanSync.isRemoteControlling.value) {
         lanSync.nextRemote()
+        return
+      }
+      if (
+        !allowInternalSync &&
+          onGuestPlaybackCommand?.invoke(
+            echo.music.iad1tya.listentogether.PlaybackActions.SKIP_NEXT,
+            null,
+          ) == true
+      ) {
         return
       }
       service.runWithSkipFade(towardNext = true) { player.seekToNext() }
@@ -528,6 +571,15 @@ class PlayerConnection(
       service.settlePendingSkip()
 
       if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) {
+        if (
+          !allowInternalSync &&
+            onGuestPlaybackCommand?.invoke(
+              echo.music.iad1tya.listentogether.PlaybackActions.SEEK,
+              0L,
+            ) == true
+        ) {
+          return
+        }
         player.seekTo(0)
         if (
           player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED
@@ -537,6 +589,15 @@ class PlayerConnection(
         player.playWhenReady = true
         onRestartSong?.invoke()
       } else {
+        if (
+          !allowInternalSync &&
+            onGuestPlaybackCommand?.invoke(
+              echo.music.iad1tya.listentogether.PlaybackActions.SKIP_PREV,
+              null,
+            ) == true
+        ) {
+          return
+        }
         fadeToPreviousItem()
         if (
           player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED

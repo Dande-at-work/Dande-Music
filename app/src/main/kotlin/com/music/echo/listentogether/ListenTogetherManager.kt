@@ -281,6 +281,7 @@ constructor(
       oldConnection?.onSkipNext = null
       oldConnection?.onRestartSong = null
       oldConnection?.onSeek = null
+      oldConnection?.onGuestPlaybackCommand = null
 
       playerConnection = connection
       refreshSyncCapabilities()
@@ -298,7 +299,7 @@ constructor(
     lastSentSeekPos = positionMs
     lastSentSeekTime = now
     Timber.tag(TAG).d("Host broadcasting SEEK to $positionMs")
-    client.sendPlaybackAction(PlaybackActions.SEEK, position = positionMs)
+    client.sendPlaybackAction(PlaybackActions.SEEK, position = positionMs, serverTime = now)
   }
 
   private fun sendPlaybackActionWithSync(action: () -> Unit) {
@@ -315,6 +316,23 @@ constructor(
     val connection = playerConnection ?: return
 
     connection.shouldBlockPlaybackChanges = { isGuestPlaybackRestricted }
+
+    connection.onGuestPlaybackCommand =
+      if (isInRoom && !isHost && allowParticipantControl) {
+        { action, position ->
+          val now = System.currentTimeMillis()
+          client.sendHiddenGuestControl(
+            PlaybackActionPayload(
+              action = action,
+              position = position,
+              serverTime = if (action == PlaybackActions.PLAY || action == PlaybackActions.SEEK) now else null,
+            ),
+          )
+          true
+        }
+      } else {
+        null
+      }
 
     connection.onSeek = { position ->
       try {
@@ -701,6 +719,9 @@ constructor(
         wsChatMessages.add(event.payload)
         publishMergedChatMessages()
       }
+      is ListenTogetherEvent.GuestControlReceived -> {
+        handleHostGuestControl(event.senderUserId, event.payload)
+      }
       is ListenTogetherEvent.RoomSettingsChanged -> {
         Timber.tag(TAG)
           .d("Room settings changed: allowParticipantControl=${event.allowParticipantControl}")
@@ -839,6 +860,143 @@ constructor(
     bufferCompleteReceivedForTrack = null
   }
 
+  private fun compensateLatencyMs(basePos: Long, serverTime: Long?): Long {
+    val now = System.currentTimeMillis()
+    val offset =
+      if (serverTime != null && kotlin.math.abs(now - serverTime) < 10_000L) {
+        kotlin.math.max(0L, now - serverTime)
+      } else {
+        (client.latestRttMs / 2L).coerceAtLeast(0L)
+      }
+    return basePos + offset
+  }
+
+  private fun setPlaybackSpeedSafely(player: Player, speed: Float) {
+    if (kotlin.math.abs(player.playbackParameters.speed - speed) > 0.001f) {
+      player.setPlaybackParameters(player.playbackParameters.withSpeed(speed))
+    }
+  }
+
+  private fun handleHostGuestControl(senderUserId: String, action: PlaybackActionPayload) {
+    if (!isHost || !allowParticipantControl) return
+    val isParticipant = roomState.value?.users?.any { it.userId == senderUserId } == true
+    if (!isParticipant) {
+      Timber.tag(TAG).w("Ignored GuestControlReceived from non-participant: $senderUserId")
+      return
+    }
+    val connection = playerConnection ?: return
+    val player = connection.player
+    Timber.tag(TAG).d("Host executing guest control from $senderUserId: ${action.action}")
+
+    isSyncing = true
+    connection.allowInternalSync = true
+    try {
+      when (action.action) {
+        PlaybackActions.PLAY -> {
+          action.position?.let { pos ->
+            val adjusted = compensateLatencyMs(pos, action.serverTime)
+            if (kotlin.math.abs(player.currentPosition - adjusted) > 600L) {
+              connection.seekTo(adjusted, onShownItem = false)
+            }
+          }
+          connection.play()
+          lastSyncedIsPlaying = true
+          client.sendPlaybackAction(
+            PlaybackActions.PLAY,
+            position = player.currentPosition,
+            serverTime = System.currentTimeMillis(),
+          )
+        }
+        PlaybackActions.PAUSE -> {
+          connection.pause()
+          action.position?.let { pos ->
+            if (kotlin.math.abs(player.currentPosition - pos) > 600L) {
+              connection.seekTo(pos, onShownItem = false)
+            }
+          }
+          lastSyncedIsPlaying = false
+          client.sendPlaybackAction(PlaybackActions.PAUSE, position = player.currentPosition)
+        }
+        PlaybackActions.SEEK -> {
+          val pos = compensateLatencyMs(action.position ?: 0L, action.serverTime)
+          connection.seekTo(pos, onShownItem = false)
+          client.sendPlaybackAction(
+            PlaybackActions.SEEK,
+            position = pos,
+            serverTime = System.currentTimeMillis(),
+          )
+        }
+        PlaybackActions.SKIP_NEXT -> {
+          connection.seekToNext()
+          scope.launch {
+            delay(150)
+            player.currentMetadata?.let { meta ->
+              lastSyncedTrackId = meta.id
+              sendTrackChangeInternal(meta)
+              if (player.playWhenReady) {
+                client.sendPlaybackAction(
+                  PlaybackActions.PLAY,
+                  position = player.currentPosition,
+                  serverTime = System.currentTimeMillis(),
+                )
+              }
+            }
+          }
+        }
+        PlaybackActions.SKIP_PREV -> {
+          connection.seekToPrevious()
+          scope.launch {
+            delay(150)
+            player.currentMetadata?.let { meta ->
+              lastSyncedTrackId = meta.id
+              sendTrackChangeInternal(meta)
+              if (player.playWhenReady) {
+                client.sendPlaybackAction(
+                  PlaybackActions.PLAY,
+                  position = player.currentPosition,
+                  serverTime = System.currentTimeMillis(),
+                )
+              }
+            }
+          }
+        }
+        PlaybackActions.CHANGE_TRACK -> {
+          action.trackInfo?.let { track ->
+            if (player.currentMediaItem?.mediaId != track.id) {
+              applyPlaybackState(
+                currentTrack = track,
+                isPlaying = true,
+                position = action.position ?: 0L,
+                queue = action.queue,
+                queueTitle = action.queueTitle,
+                bypassBuffer = true,
+              )
+              lastSyncedTrackId = track.id
+              client.sendPlaybackAction(
+                PlaybackActions.CHANGE_TRACK,
+                trackInfo = track,
+                queue = action.queue,
+                queueTitle = action.queueTitle,
+              )
+              client.sendPlaybackAction(
+                PlaybackActions.PLAY,
+                position = action.position ?: 0L,
+                serverTime = System.currentTimeMillis(),
+              )
+            }
+          }
+        }
+        else -> {}
+      }
+    } finally {
+      connection.allowInternalSync = false
+      scope.launch {
+        delay(200)
+        isSyncing = false
+      }
+    }
+  }
+
   private fun handlePlaybackSync(action: PlaybackActionPayload) {
     val connection = playerConnection
     if (connection == null) {
@@ -850,15 +1008,14 @@ constructor(
     Timber.tag(TAG).d("Handling playback sync: ${action.action}, position: ${action.position}")
 
     isSyncing = true
+    connection.allowInternalSync = true
 
     try {
       when (action.action) {
         PlaybackActions.PLAY -> {
           val basePos = action.position ?: 0L
           val now = System.currentTimeMillis()
-          val adjustedPos =
-            action.serverTime?.let { serverTime -> basePos + kotlin.math.max(0L, now - serverTime) }
-              ?: basePos
+          val adjustedPos = compensateLatencyMs(basePos, action.serverTime)
 
           Timber.tag(TAG)
             .d("Guest: PLAY at position $adjustedPos, currently playing=${player.playWhenReady}")
@@ -877,38 +1034,47 @@ constructor(
             return
           }
 
-          val posDiff = kotlin.math.abs(player.currentPosition - adjustedPos)
+          val signedDiff = adjustedPos - player.currentPosition
+          val absDiff = kotlin.math.abs(signedDiff)
           val alreadyPlaying = player.playWhenReady
 
           if (
             alreadyPlaying &&
-              posDiff < POSITION_TOLERANCE_MS &&
+              absDiff < 250L &&
               (now - lastSyncActionTime) < SYNC_DEBOUNCE_THRESHOLD_MS
           ) {
+            setPlaybackSpeedSafely(player, 1.0f)
             Timber.tag(TAG)
-              .d("Guest: PLAY debounced - already playing and in sync (diff ${posDiff}ms)")
+              .d("Guest: PLAY debounced - already playing and in sync (diff ${absDiff}ms)")
             return
           }
 
           if (alreadyPlaying) {
-            if (posDiff > PLAYBACK_POSITION_TOLERANCE_MS) {
-              Timber.tag(TAG)
-                .d(
-                  "Guest: PLAY seeking during playback ${player.currentPosition} -> $adjustedPos (diff ${posDiff}ms)",
-                )
-              connection.seekTo(adjustedPos, onShownItem = false)
-            } else {
-              Timber.tag(TAG)
-                .d(
-                  "Guest: PLAY skipping seek - already playing, drift acceptable (${posDiff}ms < ${PLAYBACK_POSITION_TOLERANCE_MS}ms)",
-                )
+            when {
+              absDiff > 4000L -> {
+                setPlaybackSpeedSafely(player, 1.0f)
+                Timber.tag(TAG)
+                  .d(
+                    "Guest: PLAY hard-seeking ${player.currentPosition} -> $adjustedPos (diff ${absDiff}ms > 4000ms)",
+                  )
+                connection.seekTo(adjustedPos, onShownItem = false)
+              }
+              absDiff in 600L..4000L -> {
+                val nudge = if (signedDiff > 0L) 1.02f else 0.98f
+                setPlaybackSpeedSafely(player, nudge)
+                Timber.tag(TAG)
+                  .d("Guest: PLAY nudging speed to $nudge (signedDiff=${signedDiff}ms)")
+              }
+              absDiff < 250L -> {
+                setPlaybackSpeedSafely(player, 1.0f)
+              }
             }
           } else {
-
-            if (posDiff > POSITION_TOLERANCE_MS) {
+            setPlaybackSpeedSafely(player, 1.0f)
+            if (absDiff > POSITION_TOLERANCE_MS) {
               Timber.tag(TAG)
                 .d(
-                  "Guest: PLAY seeking while paused ${player.currentPosition} -> $adjustedPos (diff ${posDiff}ms)",
+                  "Guest: PLAY seeking while paused ${player.currentPosition} -> $adjustedPos (diff ${absDiff}ms)",
                 )
               connection.seekTo(adjustedPos, onShownItem = false)
             }
@@ -921,6 +1087,7 @@ constructor(
         PlaybackActions.PAUSE -> {
           val pos = action.position ?: 0L
           val now = System.currentTimeMillis()
+          setPlaybackSpeedSafely(player, 1.0f)
 
           Timber.tag(TAG)
             .d("Guest: PAUSE at position $pos, currently playing=${player.playWhenReady}")
@@ -968,8 +1135,9 @@ constructor(
           lastSyncActionTime = now
         }
         PlaybackActions.SEEK -> {
-          val pos = action.position ?: 0L
+          val pos = compensateLatencyMs(action.position ?: 0L, action.serverTime)
           val now = System.currentTimeMillis()
+          setPlaybackSpeedSafely(player, 1.0f)
 
           if (bufferingTrackId != null) {
             pendingSyncState =
@@ -996,10 +1164,15 @@ constructor(
         }
         PlaybackActions.CHANGE_TRACK -> {
           action.trackInfo?.let { track ->
+            if (player.currentMediaItem?.mediaId == track.id) {
+              Timber.tag(TAG).d("Guest: CHANGE_TRACK ignored, already on track ${track.id}")
+              return@let
+            }
             Timber.tag(TAG)
               .d("Guest: CHANGE_TRACK to ${track.title}, queue size=${action.queue?.size}")
 
             lastSyncActionTime = 0L
+            setPlaybackSpeedSafely(player, 1.0f)
 
             if (action.queue != null && action.queue.isNotEmpty()) {
               val queueTitle = action.queueTitle
@@ -1164,7 +1337,7 @@ constructor(
         }
       }
     } finally {
-
+      connection.allowInternalSync = false
       scope.launch {
         delay(200)
         isSyncing = false
