@@ -121,8 +121,8 @@ fun generateFriendCode(uid: String): String {
   var value = hash.toLong()
   return buildString(6) {
     repeat(6) {
-      append(chars[(value % chars.size).toInt()])
-      value = value / chars.size + 7L
+      append(chars[(value % chars.length).toInt()])
+      value = value / chars.length + 7L
     }
   }
 }

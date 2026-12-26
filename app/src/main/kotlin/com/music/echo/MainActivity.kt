@@ -1604,7 +1604,6 @@ class MainActivity : ComponentActivity() {
                             Box(
                               modifier =
                                 Modifier.align(Alignment.TopEnd)
-                                  .offset(x = 2.dp, y = (-2).dp)
                                   .size(8.dp)
                                   .clip(CircleShape)
                                   .background(Color(0xFF22C55E)),
