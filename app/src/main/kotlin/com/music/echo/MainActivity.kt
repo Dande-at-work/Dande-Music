@@ -2159,8 +2159,10 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier.align(Alignment.BottomCenter),
           )
 
-          var activeIncomingMessage by
-            remember { mutableStateOf<echo.music.iad1tya.social.IncomingDirectMessage?>(null) }
+          var activeBannerNotification by
+            remember {
+              mutableStateOf<echo.music.iad1tya.ui.screens.social.FloatingBannerNotification?>(null)
+            }
           LaunchedEffect(socialViewModel) {
             socialViewModel.incomingMessages.collect { incoming ->
               val currentEntry = navController.currentBackStackEntry
@@ -2170,25 +2172,70 @@ class MainActivity : ComponentActivity() {
                 activeRoute?.startsWith("social/chat/") == true &&
                   activeFriendUid == incoming.senderId
               if (!isViewingSameChat) {
-                activeIncomingMessage = incoming
+                activeBannerNotification =
+                  echo.music.iad1tya.ui.screens.social.FloatingBannerNotification(
+                    id = "dm_${incoming.messageId}",
+                    senderId = incoming.senderId,
+                    senderName = incoming.senderName,
+                    senderAvatarUrl = incoming.senderAvatarUrl,
+                    previewText = incoming.previewText,
+                    isRoomChat = false,
+                  )
               }
             }
           }
+          LaunchedEffect(listenTogetherManager) {
+            listenTogetherManager.incomingRoomChatMessages.collect { roomMsg ->
+              val activeRoute = navController.currentBackStackEntry?.destination?.route
+              val isViewingListenTogether =
+                activeRoute == "listen_together" ||
+                  activeRoute == "listen_together_from_topbar" ||
+                  activeRoute == "listen_together/chat"
+              if (!isViewingListenTogether) {
+                activeBannerNotification =
+                  echo.music.iad1tya.ui.screens.social.FloatingBannerNotification(
+                    id = "room_${roomMsg.userId}_${roomMsg.timestamp}",
+                    senderId = roomMsg.userId,
+                    senderName = roomMsg.username.ifBlank { "Listener" },
+                    previewText = roomMsg.message,
+                    isRoomChat = true,
+                  )
+              }
+            }
+          }
+          val bannerUseLiquidGlass =
+            glassEffectConfig.isEnabledFor(
+              echo.music.iad1tya.ui.component.GlassComponent.MINI_PLAYER,
+            ) ||
+              glassEffectConfig.isEnabledFor(
+                echo.music.iad1tya.ui.component.GlassComponent.NAV_BAR,
+              ) ||
+              glassEffectConfig.isEnabledFor(
+                echo.music.iad1tya.ui.component.GlassComponent.PLAYER,
+              )
           echo.music.iad1tya.ui.screens.social.IncomingMessageBanner(
-            message = activeIncomingMessage,
-            onDismiss = { activeIncomingMessage = null },
+            notification = activeBannerNotification,
+            onDismiss = { activeBannerNotification = null },
             onClick = { msg ->
-              activeIncomingMessage = null
+              activeBannerNotification = null
               if (playerBottomSheetState.isExpanded) {
                 playerBottomSheetState.collapseSoft()
               }
-              val encodedName =
-                java.net.URLEncoder.encode(msg.senderName.ifBlank { "Friend" }, "UTF-8")
-              navController.navigate("social/chat/${msg.senderId}/$encodedName") {
-                launchSingleTop = true
+              if (msg.isRoomChat) {
+                navController.navigate("listen_together/chat") {
+                  launchSingleTop = true
+                }
+              } else {
+                val encodedName =
+                  java.net.URLEncoder.encode(msg.senderName.ifBlank { "Friend" }, "UTF-8")
+                navController.navigate("social/chat/${msg.senderId}/$encodedName") {
+                  launchSingleTop = true
+                }
               }
             },
             modifier = Modifier.align(Alignment.TopCenter),
+            pureBlack = pureBlack,
+            useLiquidGlass = bannerUseLiquidGlass,
           )
 
           if (showAudioDeviceBottomSheet) {

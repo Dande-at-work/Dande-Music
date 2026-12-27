@@ -17,12 +17,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -292,10 +293,7 @@ constructor(
     }
 
   fun observeUser(uid: String): Flow<SocialUser?> =
-    flow {
-      emit(getUser(uid))
-      launchRefreshLoop("profiles") { emit(getUser(uid)) }
-    }.flowOn(Dispatchers.IO)
+    observeTableFlow("profiles") { getUser(uid) }
 
   suspend fun isHandleAvailable(rawHandle: String, excludeUid: String? = null): Boolean =
     withContext(Dispatchers.IO) {
@@ -543,10 +541,7 @@ constructor(
   }
 
   fun observeIncomingRequests(uid: String): Flow<List<FriendRequest>> =
-    flow {
-      emit(loadIncomingRequests(uid))
-      launchRefreshLoop("friendships") { emit(loadIncomingRequests(uid)) }
-    }.flowOn(Dispatchers.IO)
+    observeTableFlow("friendships") { loadIncomingRequests(uid) }
 
   suspend fun acceptFriendRequest(request: FriendRequest): Result<Unit> =
     withContext(Dispatchers.IO) {
@@ -613,10 +608,7 @@ constructor(
   }
 
   fun observeFriends(uid: String): Flow<List<FriendEntry>> =
-    flow {
-      emit(loadFriends(uid))
-      launchRefreshLoop("friendships", "profiles") { emit(loadFriends(uid)) }
-    }.flowOn(Dispatchers.IO)
+    observeTableFlow("friendships", "profiles") { loadFriends(uid) }
 
   // ---------------- Direct Messages ----------------
 
@@ -658,10 +650,7 @@ constructor(
   }
 
   fun observeChats(uid: String): Flow<List<ChatSummary>> =
-    flow {
-      emit(loadChats(uid))
-      launchRefreshLoop("direct_messages") { emit(loadChats(uid)) }
-    }.flowOn(Dispatchers.IO)
+    observeTableFlow("direct_messages") { loadChats(uid) }
 
   private suspend fun loadMessages(chatId: String): List<ChatMessage> {
     val parts = chatId.split("_")
@@ -692,10 +681,7 @@ constructor(
   }
 
   fun observeMessages(chatId: String): Flow<List<ChatMessage>> =
-    flow {
-      emit(loadMessages(chatId))
-      launchRefreshLoop("direct_messages") { emit(loadMessages(chatId)) }
-    }.flowOn(Dispatchers.IO)
+    observeTableFlow("direct_messages") { loadMessages(chatId) }
 
   suspend fun markChatRead(chatId: String) =
     withContext(Dispatchers.IO) {
@@ -917,27 +903,34 @@ constructor(
     }
   }
 
-  private suspend fun launchRefreshLoop(vararg tables: String, onRefresh: suspend () -> Unit) {
-    val targetSet = tables.toSet()
-    kotlinx.coroutines.coroutineScope {
+  private fun <T> observeTableFlow(
+    vararg tables: String,
+    loader: suspend () -> T,
+  ): Flow<T> =
+    callbackFlow {
+      val targetSet = tables.toSet()
+      runCatching { loader() }.onSuccess { trySend(it) }
+
       val pollJob =
-        launch {
+        launch(Dispatchers.IO) {
           while (true) {
             delay(POLL_FALLBACK_MS)
-            onRefresh()
+            runCatching { loader() }.onSuccess { trySend(it) }
           }
         }
-      try {
-        _realtimeRefresh.collect { changedTable ->
-          if (changedTable in targetSet) {
-            onRefresh()
+      val rtJob =
+        launch(Dispatchers.IO) {
+          _realtimeRefresh.collect { changedTable ->
+            if (changedTable in targetSet) {
+              runCatching { loader() }.onSuccess { trySend(it) }
+            }
           }
         }
-      } finally {
+      awaitClose {
         pollJob.cancel()
+        rtJob.cancel()
       }
-    }
-  }
+    }.flowOn(Dispatchers.IO)
 
   // ---------------- Serialization & Parsing Helpers ----------------
 

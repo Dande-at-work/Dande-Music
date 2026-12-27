@@ -3334,8 +3334,8 @@ fun BottomSheetPlayer(
                       castHandler?.play()
                     }
                   } else if (!isLanRemote && playbackState == STATE_ENDED) {
-                    playerConnection.player.seekTo(0, 0)
-                    playerConnection.player.playWhenReady = true
+                    playerConnection.seekTo(0)
+                    playerConnection.play()
                   } else {
                     playerConnection.togglePlayPause()
                   }
@@ -3466,8 +3466,8 @@ fun BottomSheetPlayer(
                     } else if (isCasting) {
                       if (castIsPlaying) castHandler?.pause() else castHandler?.play()
                     } else if (!isLanRemote && playbackState == STATE_ENDED) {
-                      playerConnection.player.seekTo(0, 0)
-                      playerConnection.player.playWhenReady = true
+                      playerConnection.seekTo(0)
+                      playerConnection.play()
                     } else {
                       playerConnection.togglePlayPause()
                     }
@@ -3543,8 +3543,8 @@ fun BottomSheetPlayer(
                           castHandler?.play()
                         }
                       } else if (!isLanRemote && playbackState == STATE_ENDED) {
-                        playerConnection.player.seekTo(0, 0)
-                        playerConnection.player.playWhenReady = true
+                        playerConnection.seekTo(0)
+                        playerConnection.play()
                       } else {
                         playerConnection.togglePlayPause()
                       }

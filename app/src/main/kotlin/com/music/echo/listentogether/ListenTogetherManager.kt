@@ -137,6 +137,13 @@ constructor(
   val chatMessages: StateFlow<List<ChatMessagePayload>> = _chatMessages.asStateFlow()
   private val _unreadChatCount = MutableStateFlow(0)
   val unreadChatCount: StateFlow<Int> = _unreadChatCount.asStateFlow()
+  private val _incomingRoomChat =
+    kotlinx.coroutines.flow.MutableSharedFlow<ChatMessagePayload>(
+      extraBufferCapacity = 32,
+      onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+  val incomingRoomChatMessages: kotlinx.coroutines.flow.SharedFlow<ChatMessagePayload> =
+    _incomingRoomChat
   private var chatListenerReg: ListenerRegistration? = null
   private var activeChatRoomCode: String? = null
   @Volatile private var isChatOpen = false
@@ -1998,6 +2005,7 @@ constructor(
               msg.userId == FirebaseAuth.getInstance().currentUser?.uid
           if (!isMine) {
             newlyUnread++
+            _incomingRoomChat.tryEmit(msg)
           }
         }
       }

@@ -1064,8 +1064,8 @@ private fun LegacyPlayPauseButton(
       if (isCasting) {
         if (castIsPlaying) castHandler?.pause() else castHandler?.play()
       } else if (playbackState == Player.STATE_ENDED) {
-        playerConnection.player.seekTo(0, 0)
-        playerConnection.player.playWhenReady = true
+        playerConnection.seekTo(0)
+        playerConnection.play()
       } else {
         playerConnection.togglePlayPause()
       }
@@ -1495,8 +1495,8 @@ private fun MiniPlayerControls(
           if (isCasting) {
             if (castIsPlaying) castHandler?.pause() else castHandler?.play()
           } else if (playbackState == Player.STATE_ENDED) {
-            playerConnection.player.seekTo(0, 0)
-            playerConnection.player.playWhenReady = true
+            playerConnection.seekTo(0)
+            playerConnection.play()
           } else {
             playerConnection.togglePlayPause()
           }
