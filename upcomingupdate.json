@@ -1,5 +1,8 @@
 {
   "features": [
+    "Lyric Story Cards & Weekly Vibe Receipt: export 9:16 lyric story cards and weekly listening receipts to Pictures/Dande Music (existing lyrics engine untouched)",
+    "Music Status & Timestamped Song Notes: friends-only 24-hour music status chips (60 code-point limit, globally inclusive presets) and optional 140-character notes with playback timestamps in Direct Chat",
+    "Together Hours, Music Soulmates & Shared Blend: host-local monotonic Together Hours card in Listen Together, mutual opt-in 30-day Music Soulmates taste matching with fail-safe opt-out, and local-only Shared Blend playlist generation (8/6/4/2 target with strict deduplication)",
     "Liquid Glass Pop-Up Banner: floating top notification banner for both Personal DMs and Listen Together Room Chat with frosted translucent backdrop, specular gradient border, swipe-up dismiss, 4s auto-hide, theme adaptation, and zero-interruption navigation",
     "Friends & Direct Messaging: migrated to Supabase (Auth, REST, and Realtime) with anonymous sign-ins and a floating top-of-screen in-app message pop-up banner (swipe up to dismiss, tap to jump straight into chat without pausing music)",
     "Android Auto: \"Lossless\" and \"Mix\" after the artist when they apply, a button to turn the Mix on or off for the queue playing, and the radio button next to like so the small player shows it",

@@ -192,8 +192,8 @@ jobs:
         RELEASE_TAG: ${{ inputs.release_tag }}
       run: |
         if gh release view "$RELEASE_TAG" -R "$TARGET_REPO" >/dev/null 2>&1; then
-          echo "Release $RELEASE_TAG already exists — skipping duplicate publish."
-          exit 0
+          echo "::error::Release $RELEASE_TAG already exists — refusing to overwrite."
+          exit 1
         fi
 
         UNIVERSAL_APK=$(find artifacts/universal -type f -name '*.apk' 2>/dev/null | head -n 1 || true)
@@ -202,16 +202,43 @@ jobs:
           exit 1
         fi
 
+        ARM64_APK=$(find artifacts/arm64 -type f -name '*.apk' 2>/dev/null | head -n 1 || true)
+        if [ -z "$ARM64_APK" ] || [ ! -s "$ARM64_APK" ]; then
+          echo "::error::Could not find a non-empty arm64 release APK in artifacts/arm64"
+          exit 1
+        fi
+
         mkdir -p build/release
         cp "$UNIVERSAL_APK" build/release/Dande.Music.apk
-        RELEASE_ASSETS=(build/release/Dande.Music.apk)
+        cp "$ARM64_APK" build/release/Dande.Music-arm64-v8a.apk
 
-        ARM64_APK=$(find artifacts/arm64 -type f -name '*.apk' 2>/dev/null | head -n 1 || true)
-        if [ -n "$ARM64_APK" ] && [ -s "$ARM64_APK" ]; then
-          cp "$ARM64_APK" build/release/Dande.Music-arm64-v8a.apk
-          RELEASE_ASSETS+=(build/release/Dande.Music-arm64-v8a.apk)
-          echo "Prepared Dande.Music-arm64-v8a.apk ($(stat -c%s build/release/Dande.Music-arm64-v8a.apk) bytes)"
+        # Verify signing certificate matches previous working release v1.4.12.14
+        APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+        if [ -z "$APKSIGNER" ]; then
+          echo "::error::apksigner not found under \$ANDROID_HOME/build-tools — refusing to publish unverified APK."
+          exit 1
         fi
+
+        gh release download v1.4.12.14 -R "$TARGET_REPO" -p "Dande.Music.apk" -D build/prev_release
+        PREV_CERT=$("$APKSIGNER" verify --print-certs build/prev_release/Dande.Music.apk | awk '/SHA-256 digest:/ {print tolower($NF); exit}')
+        UNIV_CERT=$("$APKSIGNER" verify --print-certs build/release/Dande.Music.apk | awk '/SHA-256 digest:/ {print tolower($NF); exit}')
+        ARM64_CERT=$("$APKSIGNER" verify --print-certs build/release/Dande.Music-arm64-v8a.apk | awk '/SHA-256 digest:/ {print tolower($NF); exit}')
+
+        echo "Previous v1.4.12.14 cert SHA-256: $PREV_CERT"
+        echo "New universal cert SHA-256:        $UNIV_CERT"
+        echo "New arm64-v8a cert SHA-256:        $ARM64_CERT"
+
+        if [ -z "$PREV_CERT" ] || [ "$UNIV_CERT" != "$PREV_CERT" ] || [ "$ARM64_CERT" != "$PREV_CERT" ]; then
+          echo "::error::Signing certificate mismatch! Refusing to publish release $RELEASE_TAG."
+          exit 1
+        fi
+
+        echo "Verified: both APKs match v1.4.12.14 release signing certificate."
+
+        RELEASE_ASSETS=(
+          build/release/Dande.Music.apk
+          build/release/Dande.Music-arm64-v8a.apk
+        )
 
         chmod +x scripts/prepare_release_notes.py
         python3 scripts/prepare_release_notes.py prepare \
