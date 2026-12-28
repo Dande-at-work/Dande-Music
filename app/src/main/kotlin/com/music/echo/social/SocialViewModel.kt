@@ -35,6 +35,20 @@ constructor(
   private val _friends = MutableStateFlow<List<FriendEntry>>(emptyList())
   val friends: StateFlow<List<FriendEntry>> = _friends.asStateFlow()
 
+  private val _rawMusicStatuses = MutableStateFlow<Map<String, MusicStatus>>(emptyMap())
+  private val _musicStatusesUnavailable = MutableStateFlow<String?>(null)
+  val musicStatusesUnavailable: StateFlow<String?> = _musicStatusesUnavailable.asStateFlow()
+
+  val musicStatuses: StateFlow<Map<String, MusicStatus>> =
+    combine(_rawMusicStatuses, _friends, _uid) { raw, friendList, myUid ->
+      val acceptedIds = friendList.mapTo(hashSetOf()) { it.friendUid }
+      filterVisibleStatuses(
+        raw = raw,
+        ownerUid = myUid,
+        acceptedFriendIds = acceptedIds,
+      )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
   private val _incomingRequests = MutableStateFlow<List<FriendRequest>>(emptyList())
   val incomingRequests: StateFlow<List<FriendRequest>> = _incomingRequests.asStateFlow()
 
@@ -99,6 +113,34 @@ constructor(
         }
         launch {
           repository.observeChats(uid).collect { _chats.value = it }
+        }
+        launch {
+          repository.observeMusicStatuses().collect { result ->
+            when (result) {
+              is MusicStatusLoadResult.Success -> {
+                _rawMusicStatuses.value = result.statuses
+                _musicStatusesUnavailable.value = null
+              }
+              is MusicStatusLoadResult.Failure -> {
+                when (result.error) {
+                  is MusicStatusError.MissingTable -> {
+                    _rawMusicStatuses.value = emptyMap()
+                    _musicStatusesUnavailable.value = result.error.message
+                  }
+                  is MusicStatusError.Unauthorized -> {
+                    _rawMusicStatuses.value = emptyMap()
+                    _musicStatusesUnavailable.value = result.error.message
+                  }
+                  is MusicStatusError.Network -> {
+                    // Preserve last known cached statuses when offline.
+                  }
+                  is MusicStatusError.Validation, is MusicStatusError.Unknown -> {
+                    _musicStatusesUnavailable.value = result.error.message
+                  }
+                }
+              }
+            }
+          }
         }
         repository.setOnlineStatus(true)
       }
@@ -249,6 +291,45 @@ constructor(
         .sendTrackShare(friendUid, track)
         .onSuccess { _statusMessage.value = "Shared ${track.title}" }
         .onFailure { _errorMessage.value = it.message ?: "Failed to share track" }
+    }
+  }
+
+  fun sendTrackNote(
+    friendUid: String,
+    track: SocialTrack,
+    note: String?,
+    positionMs: Long?,
+  ) {
+    viewModelScope.launch {
+      repository
+        .sendTrackNote(friendUid, track, note, positionMs)
+        .onFailure { _errorMessage.value = it.message ?: "Failed to share song note" }
+    }
+  }
+
+  fun setMusicStatus(text: String, category: String?, emoji: String?) {
+    viewModelScope.launch {
+      repository
+        .setMusicStatus(text, category, emoji)
+        .onSuccess { saved ->
+          _rawMusicStatuses.value = _rawMusicStatuses.value + (saved.userId to saved)
+          _musicStatusesUnavailable.value = null
+        }
+        .onFailure { _errorMessage.value = it.message ?: "Could not update Music Status" }
+    }
+  }
+
+  fun clearMusicStatus() {
+    val myUid = _uid.value ?: return
+    val previous = _rawMusicStatuses.value
+    _rawMusicStatuses.value = previous - myUid
+    viewModelScope.launch {
+      repository
+        .clearMusicStatus()
+        .onFailure {
+          _rawMusicStatuses.value = previous
+          _errorMessage.value = it.message ?: "Could not clear Music Status"
+        }
     }
   }
 

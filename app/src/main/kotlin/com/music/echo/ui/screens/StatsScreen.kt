@@ -231,6 +231,44 @@ fun StatsScreen(
         }
       }
 
+      item(key = "weekly_vibe_banner") {
+        androidx.compose.material3.Surface(
+          onClick = { navController.navigate("weekly_vibe") },
+          shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+          color = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainerLow,
+          border =
+            androidx.compose.foundation.BorderStroke(
+              1.dp,
+              androidx.compose.material3.MaterialTheme.colorScheme.outlineVariant,
+            ),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        ) {
+          androidx.compose.foundation.layout.Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+          ) {
+            androidx.compose.foundation.layout.Column {
+              Text(
+                text = "WEEKLY VIBE RECEIPT",
+                fontFamily = echo.music.iad1tya.ui.theme.NothingFonts.DotMatrix,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = "Share your previous 7-day listening snapshot",
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Text(
+              text = "OPEN →",
+              fontFamily = echo.music.iad1tya.ui.theme.NothingFonts.Mono,
+              color = echo.music.iad1tya.ui.theme.NothingRed,
+            )
+          }
+        }
+      }
+
       item(key = "mostPlayedSongs") {
         NavigationTitle(
           title = "${mostPlayedSongsStats.size} ${stringResource(id = R.string.songs)}",

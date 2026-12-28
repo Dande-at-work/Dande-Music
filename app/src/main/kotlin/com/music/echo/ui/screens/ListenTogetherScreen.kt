@@ -125,6 +125,7 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
   val pendingSuggestions by listenTogetherManager.pendingSuggestions.collectAsState()
   val chatMessages by listenTogetherManager.chatMessages.collectAsState()
   val unreadChatCount by listenTogetherManager.unreadChatCount.collectAsState()
+  val togetherHours by listenTogetherManager.togetherHours.collectAsState()
   val playerConnection = LocalPlayerConnection.current
   val currentMedia by
     playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
@@ -323,6 +324,57 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
               }
             },
           )
+        }
+
+        item {
+          val isNothing = MaterialTheme.isNothingTheme
+          val nothingTokens = MaterialTheme.nothing
+          Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 16.dp),
+            color = if (isNothing) nothingTokens.surface1 else MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = if (isNothing) BorderStroke(nothingTokens.borderWidth, nothingTokens.border) else null,
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Together Hours",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text =
+                    if (isHost) {
+                      "Host-local total on this device (does not sync across devices)"
+                    } else {
+                      "Tracked locally on the room host's device"
+                    },
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (isNothing) nothingTokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Spacer(Modifier.width(12.dp))
+              Column(horizontalAlignment = Alignment.End) {
+                Text(
+                  text = echo.music.iad1tya.listentogether.TogetherSessionAccumulator.formatDuration(togetherHours.historicalTotalMs),
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+                  color = if (isNothing) nothingTokens.accentRed else MaterialTheme.colorScheme.primary,
+                )
+                if (togetherHours.isAccumulating) {
+                  Text(
+                    text = "Session ${echo.music.iad1tya.listentogether.TogetherSessionAccumulator.formatDuration(togetherHours.activeSessionMs)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isNothing) nothingTokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+          }
         }
 
         if (isHost && pendingJoinRequests.isNotEmpty()) {

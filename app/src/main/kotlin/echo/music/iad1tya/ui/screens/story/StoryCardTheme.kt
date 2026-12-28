@@ -1,0 +1,78 @@
+package echo.music.iad1tya.ui.screens.story
+
+import androidx.compose.ui.graphics.Color
+import echo.music.iad1tya.ui.theme.NothingDarkTokens
+import echo.music.iad1tya.ui.theme.NothingLightTokens
+import echo.music.iad1tya.ui.theme.NothingRed
+
+enum class StoryCardTheme(
+  val displayName: String,
+  val isDark: Boolean,
+  val usesDotMatrixHeader: Boolean,
+  val usesExportSafeGlass: Boolean,
+  val usesAlbumTint: Boolean,
+  val baseColor: Color,
+  val secondaryColor: Color,
+  val cardSurface: Color,
+  val cardBorder: Color,
+  val primaryText: Color,
+  val secondaryText: Color,
+  val accent: Color,
+) {
+  NOTHING_DARK(
+    displayName = "Nothing Dark",
+    isDark = true,
+    usesDotMatrixHeader = true,
+    usesExportSafeGlass = false,
+    usesAlbumTint = false,
+    baseColor = NothingDarkTokens.canvas,
+    secondaryColor = Color(0xFF141416),
+    cardSurface = NothingDarkTokens.surface1,
+    cardBorder = NothingDarkTokens.border,
+    primaryText = NothingDarkTokens.textPrimary,
+    secondaryText = NothingDarkTokens.textSecondary,
+    accent = NothingRed,
+  ),
+  NOTHING_LIGHT(
+    displayName = "Nothing Light",
+    isDark = false,
+    usesDotMatrixHeader = true,
+    usesExportSafeGlass = false,
+    usesAlbumTint = false,
+    baseColor = NothingLightTokens.canvas,
+    secondaryColor = Color(0xFFEAEAEF),
+    cardSurface = NothingLightTokens.surface1,
+    cardBorder = NothingLightTokens.border,
+    primaryText = NothingLightTokens.textPrimary,
+    secondaryText = NothingLightTokens.textSecondary,
+    accent = NothingRed,
+  ),
+  LIQUID_GLASS(
+    displayName = "Liquid Glass",
+    isDark = true,
+    usesDotMatrixHeader = false,
+    usesExportSafeGlass = true,
+    usesAlbumTint = true,
+    baseColor = Color(0xFF0E1117),
+    secondaryColor = Color(0xFF28192C),
+    cardSurface = Color(0x38101016),
+    cardBorder = Color(0x66FFFFFF),
+    primaryText = Color.White,
+    secondaryText = Color(0xCCF1F5F9),
+    accent = Color(0xFFED5564),
+  ),
+  ALBUM_TINTED(
+    displayName = "Album Tint",
+    isDark = true,
+    usesDotMatrixHeader = false,
+    usesExportSafeGlass = false,
+    usesAlbumTint = true,
+    baseColor = Color(0xFF1A1221),
+    secondaryColor = Color(0xFF0A0A0D),
+    cardSurface = Color(0x40000000),
+    cardBorder = Color(0x2EFFFFFF),
+    primaryText = Color.White,
+    secondaryText = Color(0xC7FFFFFF),
+    accent = NothingRed,
+  ),
+}

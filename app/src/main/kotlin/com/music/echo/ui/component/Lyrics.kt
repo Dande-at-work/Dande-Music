@@ -543,6 +543,11 @@ fun Lyrics(
   var showProgressDialog by remember { mutableStateOf(false) }
   var showShareDialog by remember { mutableStateOf(false) }
   var shareDialogData by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+  var showStoryEditorDialog by remember { mutableStateOf(false) }
+  var storyCandidateLines by
+    remember {
+      mutableStateOf<List<echo.music.iad1tya.ui.screens.story.LyricStoryLine>>(emptyList())
+    }
 
   var showColorPickerDialog by remember { mutableStateOf(false) }
   var previewBackgroundColor by remember { mutableStateOf(Color(0xFF242424)) }
@@ -1104,10 +1109,13 @@ fun Lyrics(
             onClick = {
               if (selectedIndices.isNotEmpty()) {
                 val sortedIndices = selectedIndices.sorted()
+                val selectedEntries = sortedIndices.mapNotNull { lines.getOrNull(it) }
                 val selectedLyricsText =
-                  sortedIndices.mapNotNull { lines.getOrNull(it)?.text }.joinToString("\n")
+                  selectedEntries.joinToString("\n") { it.text }
 
                 if (selectedLyricsText.isNotBlank()) {
+                  storyCandidateLines =
+                    echo.music.iad1tya.ui.screens.story.mapEntriesToStoryLines(selectedEntries)
                   shareDialogData =
                     Triple(
                       selectedLyricsText,
@@ -1241,6 +1249,31 @@ fun Lyrics(
               Text(text = stringResource(R.string.share_as_image), fontSize = 16.sp)
             }
 
+            Spacer(modifier = Modifier.height(8.dp))
+
+            androidx.compose.material3.FilledTonalButton(
+              onClick = {
+                showStoryEditorDialog = true
+                showShareDialog = false
+              },
+              shape = if (isNothing) CircleShape else ButtonDefaults.filledTonalShape,
+              colors =
+                if (isNothing) {
+                  ButtonDefaults.filledTonalButtonColors(
+                    containerColor = NothingRed,
+                    contentColor = Color.White,
+                  )
+                } else {
+                  ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                  )
+                },
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(text = "Create Story Card (9:16)", fontSize = 16.sp)
+            }
+
             Row(
               modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 0.dp),
               horizontalArrangement = Arrangement.End,
@@ -1260,6 +1293,18 @@ fun Lyrics(
           }
         }
       }
+    }
+
+    if (showStoryEditorDialog && storyCandidateLines.isNotEmpty() && shareDialogData != null) {
+      val (_, songTitle, artists) = shareDialogData!!
+      echo.music.iad1tya.ui.screens.story.LyricStoryEditorDialog(
+        trackId = mediaMetadata?.id.orEmpty(),
+        title = songTitle,
+        artist = artists,
+        artworkUrl = mediaMetadata?.thumbnailUrl,
+        candidateLines = storyCandidateLines,
+        onDismiss = { showStoryEditorDialog = false },
+      )
     }
 
     if (showColorPickerDialog && shareDialogData != null) {

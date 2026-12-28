@@ -155,12 +155,14 @@ data class ChatMessage(
   val roomCode: String? = null,
   val roomHostName: String? = null,
   val trackData: SocialTrack? = null,
+  val positionMs: Long? = null,
   val timestamp: Timestamp? = null,
 ) {
   companion object {
     const val TYPE_TEXT = "text"
     const val TYPE_ROOM_INVITE = "room_invite"
     const val TYPE_TRACK_SHARE = "track_share"
+    const val TYPE_TRACK_NOTE = "track_note"
   }
 }
 

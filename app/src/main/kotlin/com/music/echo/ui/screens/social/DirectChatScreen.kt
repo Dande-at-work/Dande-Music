@@ -93,7 +93,50 @@ fun DirectChatScreen(
   val textSecondary = if (isNothing) nothingTokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant
 
   var inputText by remember { mutableStateOf("") }
+  var showShareTrackDialog by remember { mutableStateOf(false) }
   val listState = rememberLazyListState()
+  val playbackScope = androidx.compose.runtime.rememberCoroutineScope()
+  val trackNoteCoordinator =
+    remember(playerConnection, playbackScope) {
+      playerConnection?.let { pc ->
+        echo.music.iad1tya.social.TrackNotePlaybackCoordinator(
+          scope = playbackScope,
+          bridge =
+            object : echo.music.iad1tya.social.TrackPlaybackBridge {
+              override val currentTrackId: String?
+                get() = pc.mediaMetadata.value?.id
+
+              override val stateFlow =
+                kotlinx.coroutines.flow.combine(pc.mediaMetadata, pc.playbackState) { meta, state ->
+                  echo.music.iad1tya.social.PlaybackReadyState(
+                    trackId = meta?.id,
+                    isReady = state == androidx.media3.common.Player.STATE_READY,
+                  )
+                }
+
+              override fun playTrackById(videoId: String) {
+                pc.playQueue(
+                  echo.music.iad1tya.playback.queues.YouTubeQueue(
+                    endpoint = com.music.innertube.models.WatchEndpoint(videoId = videoId),
+                  ),
+                )
+              }
+
+              override fun seekTo(positionMs: Long) {
+                pc.seekTo(positionMs)
+              }
+
+              override fun play() {
+                pc.play()
+              }
+            },
+        )
+      }
+    }
+
+  androidx.compose.runtime.DisposableEffect(trackNoteCoordinator) {
+    onDispose { trackNoteCoordinator?.cancel() }
+  }
 
   LaunchedEffect(friendUid) {
     viewModel.observeChatWith(friendUid)
@@ -130,23 +173,10 @@ fun DirectChatScreen(
           }
         },
         actions = {
-          // Quick share currently playing track
+          // Open ShareTrackNoteDialog (1-tap share OR optional note + timestamp)
           if (mediaMetadata != null) {
             IconButton(
-              onClick = {
-                val meta = mediaMetadata ?: return@IconButton
-                viewModel.sendTrackShare(
-                  friendUid = friendUid,
-                  track =
-                    SocialTrack(
-                      title = meta.title,
-                      artist = meta.artists.joinToString(", ") { it.name },
-                      thumbnailUrl = meta.thumbnailUrl ?: "",
-                      videoId = meta.id,
-                      updatedAt = System.currentTimeMillis(),
-                    ),
-                )
-              },
+              onClick = { showShareTrackDialog = true },
             ) {
               Icon(
                 painter = painterResource(R.drawable.music_note),
@@ -263,8 +293,8 @@ fun DirectChatScreen(
                   },
                 )
               }
-              ChatMessage.TYPE_TRACK_SHARE -> {
-                TrackShareCard(
+              ChatMessage.TYPE_TRACK_NOTE, ChatMessage.TYPE_TRACK_SHARE -> {
+                TrackNoteMessageCard(
                   message = msg,
                   isMe = isMe,
                   cardColor = if (isMe) surface2 else surface1,
@@ -272,6 +302,9 @@ fun DirectChatScreen(
                   accentColor = accentColor,
                   textPrimary = textPrimary,
                   textSecondary = textSecondary,
+                  onPlayAt = { videoId, posMs ->
+                    trackNoteCoordinator?.playAndSeek(videoId, posMs)
+                  },
                 )
               }
               else -> {
@@ -305,6 +338,35 @@ fun DirectChatScreen(
         }
       }
     }
+  }
+
+  if (showShareTrackDialog && mediaMetadata != null) {
+    val meta = mediaMetadata!!
+    val track =
+      SocialTrack(
+        title = meta.title,
+        artist = meta.artists.joinToString(", ") { it.name },
+        thumbnailUrl = meta.thumbnailUrl ?: "",
+        videoId = meta.id,
+        updatedAt = System.currentTimeMillis(),
+      )
+    ShareTrackNoteDialog(
+      track = track,
+      initialPositionMs = playerConnection?.displayPosition ?: 0L,
+      onSend = { note, positionMs ->
+        if (note.isNullOrBlank() && positionMs == null) {
+          viewModel.sendTrackShare(friendUid = friendUid, track = track)
+        } else {
+          viewModel.sendTrackNote(
+            friendUid = friendUid,
+            track = track,
+            note = note,
+            positionMs = positionMs,
+          )
+        }
+      },
+      onDismiss = { showShareTrackDialog = false },
+    )
   }
 }
 

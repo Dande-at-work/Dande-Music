@@ -109,6 +109,14 @@ constructor(
   val pendingSuggestions = client.pendingSuggestions
   val rtt = client.rtt
 
+  private val togetherAccumulator =
+    TogetherSessionAccumulator(
+      store = SharedPreferencesTogetherHoursStore(context),
+    )
+  private val _togetherHours = MutableStateFlow(togetherAccumulator.currentSnapshot())
+  val togetherHours: StateFlow<TogetherHoursSnapshot> = _togetherHours.asStateFlow()
+  private var togetherCheckpointJob: Job? = null
+
   val isInRoom: Boolean
     get() = client.isInRoom
 
@@ -189,6 +197,7 @@ constructor(
           }
 
           sendPlayState(playWhenReady, player)
+          syncTogetherHours()
         } catch (e: Exception) {
           Timber.tag(TAG).e(e, "Error in onPlayWhenReadyChanged")
         }
@@ -567,6 +576,8 @@ constructor(
           startHeartbeat()
           startVolumeSyncObservation()
           startFirestoreChatObservation(event.roomCode)
+          syncTogetherHours()
+          startTogetherCheckpointLoop()
         } catch (e: Exception) {
           Timber.tag(TAG).e(e, "Error handling RoomCreated event")
         }
@@ -593,6 +604,7 @@ constructor(
       }
       is ListenTogetherEvent.UserJoined -> {
         Timber.tag(TAG).d("[SYNC] User joined: ${event.username}")
+        syncTogetherHours()
 
         if (isHost) {
           try {
@@ -720,15 +732,25 @@ constructor(
       }
       is ListenTogetherEvent.UserReconnected -> {
         Timber.tag(TAG).d("User reconnected: ${event.username}")
+        syncTogetherHours()
       }
       is ListenTogetherEvent.UserDisconnected -> {
         Timber.tag(TAG).d("User temporarily disconnected: ${event.username}")
+        syncTogetherHours()
       }
       is ListenTogetherEvent.HostChanged -> {
         Timber.tag(TAG).d("Host changed: new host is ${event.newHostName} (${event.newHostId})")
         refreshSyncCapabilities()
 
         val nowIsHost = event.newHostId == userId.value
+        val connectedCount = roomState.value?.users?.count { it.isConnected } ?: 0
+        val playing = playerConnection?.player?.playWhenReady == true
+        _togetherHours.value = togetherAccumulator.onHostChange(nowIsHost, connectedCount, playing)
+        if (nowIsHost) {
+          startTogetherCheckpointLoop()
+        } else {
+          stopTogetherCheckpointLoop()
+        }
         if (nowIsHost) {
           val player = playerConnection?.player
           val metadata = player?.currentMetadata
@@ -792,6 +814,8 @@ constructor(
     stopHeartbeat()
     stopVolumeSyncObservation()
     stopFirestoreChatObservation()
+    stopTogetherCheckpointLoop()
+    _togetherHours.value = togetherAccumulator.endSession()
 
     lastSyncedIsPlaying = null
     lastSyncedTrackId = null
@@ -2166,5 +2190,32 @@ constructor(
 
     // Secondary: WebSocket relay for instant two-way delivery
     runCatching { client.sendChatMessage(text, replyTo) }
+  }
+
+  private fun syncTogetherHours() {
+    val connectedCount = roomState.value?.users?.count { it.isConnected } ?: 0
+    val playing = playerConnection?.player?.playWhenReady == true
+    _togetherHours.value =
+      togetherAccumulator.updateState(
+        isHost = isHost,
+        connectedParticipantCount = connectedCount,
+        isPlaying = playing,
+      )
+  }
+
+  private fun startTogetherCheckpointLoop() {
+    togetherCheckpointJob?.cancel()
+    togetherCheckpointJob =
+      scope.launch {
+        while (isInRoom && isHost) {
+          delay(TogetherSessionAccumulator.CHECKPOINT_INTERVAL_MS)
+          _togetherHours.value = togetherAccumulator.checkpoint()
+        }
+      }
+  }
+
+  private fun stopTogetherCheckpointLoop() {
+    togetherCheckpointJob?.cancel()
+    togetherCheckpointJob = null
   }
 }

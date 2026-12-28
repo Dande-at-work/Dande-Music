@@ -112,6 +112,7 @@ constructor(
     )
 
   private val refCounter = AtomicLong(1L)
+  private val realtimeLock = Any()
   @Volatile private var realtimeSocket: WebSocket? = null
   private var heartbeatJob: Job? = null
   private var reconnectJob: Job? = null
@@ -279,6 +280,15 @@ constructor(
   }
 
   private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+  internal fun currentUidForModule(): String? = currentUid
+
+  internal fun executeRestForModule(
+    method: String,
+    pathWithQuery: String,
+    bodyJson: String? = null,
+    prefer: String? = null,
+  ): Pair<Int, String> = executeRest(method, pathWithQuery, bodyJson, prefer)
 
   // ---------------- Profiles ----------------
 
@@ -610,6 +620,128 @@ constructor(
   fun observeFriends(uid: String): Flow<List<FriendEntry>> =
     observeTableFlow("friendships", "profiles") { loadFriends(uid) }
 
+  // ---------------- Friends-Only Music Statuses (public.music_statuses) ----------------
+
+  suspend fun fetchMusicStatuses(): MusicStatusLoadResult =
+    withContext(Dispatchers.IO) {
+      try {
+        val (code, body) = executeRest("GET", "music_statuses?select=*")
+        if (code !in 200..299) {
+          return@withContext MusicStatusLoadResult.Failure(
+            classifyMusicStatusHttpError(code, body),
+          )
+        }
+        val map = linkedMapOf<String, MusicStatus>()
+        json.parseToJsonElement(body).jsonArray.forEach { el ->
+          val row = el.jsonObject
+          val uid = row["user_id"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+          val text = row["status_text"]?.jsonPrimitive?.contentOrNull ?: return@forEach
+          val expiresAtMs =
+            parseIsoEpochMs(row["expires_at"]?.jsonPrimitive?.contentOrNull) ?: return@forEach
+          val updatedAtMs =
+            parseIsoEpochMs(row["updated_at"]?.jsonPrimitive?.contentOrNull) ?: 0L
+          map[uid] =
+            MusicStatus(
+              userId = uid,
+              text = text,
+              category = row["category"]?.jsonPrimitive?.contentOrNull,
+              emoji = row["emoji"]?.jsonPrimitive?.contentOrNull,
+              updatedAtMs = updatedAtMs,
+              expiresAtMs = expiresAtMs,
+            )
+        }
+        MusicStatusLoadResult.Success(map)
+      } catch (t: Throwable) {
+        MusicStatusLoadResult.Failure(classifyMusicStatusThrowable(t))
+      }
+    }
+
+  /**
+   * Observes Music Statuses using safe `callbackFlow` + `INSERT`/`UPDATE` Realtime refresh
+   * + `friendships` refresh + 20s polling fallback (never subscribes to `DELETE`).
+   */
+  fun observeMusicStatuses(): Flow<MusicStatusLoadResult> =
+    observeTableFlow("music_statuses", "friendships") { fetchMusicStatuses() }
+
+  /**
+   * Upserts the owner's single active Music Status.
+   * Explicitly sends `"expires_at": null` and omits `created_at`/`updated_at` so the database
+   * trigger assigns an authoritative `now() + 24 hours` expiry on both INSERT and UPDATE
+   * (including replacing an already-expired status).
+   */
+  suspend fun setMusicStatus(
+    rawText: String,
+    category: String?,
+    emoji: String?,
+  ): Result<MusicStatus> =
+    withContext(Dispatchers.IO) {
+      val uid = currentUid
+        ?: return@withContext Result.failure(IllegalStateException(MusicStatusError.Unauthorized.message))
+      val normalizedText =
+        validateAndNormalizeStatus(rawText).getOrElse { return@withContext Result.failure(it) }
+      try {
+        val body =
+          buildJsonObject {
+            put("user_id", uid)
+            put("status_text", normalizedText)
+            if (!category.isNullOrBlank()) put("category", category) else put("category", JsonNull)
+            if (!emoji.isNullOrBlank()) put("emoji", emoji) else put("emoji", JsonNull)
+            put("expires_at", JsonNull) // Trigger assigns authoritative now() + 24h
+          }.toString()
+        val (code, respBody) =
+          executeRest(
+            method = "POST",
+            pathWithQuery = "music_statuses?on_conflict=user_id",
+            bodyJson = body,
+            prefer = "resolution=merge-duplicates,return=representation",
+          )
+        if (code !in 200..299) {
+          val err = classifyMusicStatusHttpError(code, respBody)
+          return@withContext Result.failure(IllegalStateException(err.message))
+        }
+        val row =
+          runCatching { json.parseToJsonElement(respBody).jsonArray.firstOrNull()?.jsonObject }
+            .getOrNull()
+        val nowMs = System.currentTimeMillis()
+        val saved =
+          MusicStatus(
+            userId = uid,
+            text = row?.get("status_text")?.jsonPrimitive?.contentOrNull ?: normalizedText,
+            category = row?.get("category")?.jsonPrimitive?.contentOrNull ?: category,
+            emoji = row?.get("emoji")?.jsonPrimitive?.contentOrNull ?: emoji,
+            updatedAtMs =
+              parseIsoEpochMs(row?.get("updated_at")?.jsonPrimitive?.contentOrNull) ?: nowMs,
+            expiresAtMs =
+              parseIsoEpochMs(row?.get("expires_at")?.jsonPrimitive?.contentOrNull)
+                ?: (nowMs + DEFAULT_MUSIC_STATUS_TTL_MS),
+          )
+        _realtimeRefresh.tryEmit("music_statuses")
+        Result.success(saved)
+      } catch (t: Throwable) {
+        val err = classifyMusicStatusThrowable(t)
+        Result.failure(IllegalStateException(err.message, t))
+      }
+    }
+
+  suspend fun clearMusicStatus(): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      val uid = currentUid
+        ?: return@withContext Result.failure(IllegalStateException(MusicStatusError.Unauthorized.message))
+      try {
+        val (code, respBody) =
+          executeRest("DELETE", "music_statuses?user_id=eq.${enc(uid)}")
+        if (code !in 200..299) {
+          val err = classifyMusicStatusHttpError(code, respBody)
+          return@withContext Result.failure(IllegalStateException(err.message))
+        }
+        _realtimeRefresh.tryEmit("music_statuses")
+        Result.success(Unit)
+      } catch (t: Throwable) {
+        val err = classifyMusicStatusThrowable(t)
+        Result.failure(IllegalStateException(err.message, t))
+      }
+    }
+
   // ---------------- Direct Messages ----------------
 
   private suspend fun loadChats(uid: String): List<ChatSummary> {
@@ -730,6 +862,16 @@ constructor(
     return sendDirectMessageContent(friendUid, "$PREFIX_TRACK_SHARE$payload")
   }
 
+  suspend fun sendTrackNote(
+    friendUid: String,
+    track: SocialTrack,
+    note: String?,
+    positionMs: Long?,
+  ): Result<Unit> {
+    val content = encodeTrackNoteContent(track = track, note = note, positionMs = positionMs)
+    return sendDirectMessageContent(friendUid, content)
+  }
+
   private suspend fun sendDirectMessageContent(friendUid: String, content: String): Result<Unit> =
     withContext(Dispatchers.IO) {
       runCatching {
@@ -758,44 +900,64 @@ constructor(
   // ---------------- Realtime WebSocket (Phoenix Channels v1.0.0) ----------------
 
   private fun connectRealtime() {
-    if (realtimeSocket != null) return
-    val wsUrl =
-      "${baseUrl.replace("https://", "wss://").replace("http://", "ws://")}/realtime/v1/websocket?apikey=$anonKey&vsn=1.0.0"
-    val request = Request.Builder().url(wsUrl).build()
-    realtimeSocket =
-      okHttp.newWebSocket(
-        request,
-        object : WebSocketListener() {
-          override fun onOpen(webSocket: WebSocket, response: Response) {
-            Log.d(TAG, "Realtime WebSocket connected")
-            joinPostgresChannel(webSocket, "direct_messages")
-            joinPostgresChannel(webSocket, "friendships")
-            startHeartbeat(webSocket)
-          }
+    synchronized(realtimeLock) {
+      if (realtimeSocket != null) return
+      val wsUrl =
+        "${baseUrl.replace("https://", "wss://").replace("http://", "ws://")}/realtime/v1/websocket?apikey=$anonKey&vsn=1.0.0"
+      val request = Request.Builder().url(wsUrl).build()
+      realtimeSocket =
+        okHttp.newWebSocket(
+          request,
+          object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+              Log.d(TAG, "Realtime WebSocket connected")
+              joinPostgresChannel(webSocket, "direct_messages")
+              joinPostgresChannel(webSocket, "friendships")
+              // Never subscribe to DELETE events on music_statuses (RLS does not filter DELETE).
+              joinPostgresChannel(webSocket, "music_statuses", listOf("INSERT", "UPDATE"))
+              startHeartbeat(webSocket)
+            }
 
-          override fun onMessage(webSocket: WebSocket, text: String) {
-            handleRealtimeFrame(text)
-          }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+              handleRealtimeFrame(text)
+            }
 
-          override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            realtimeSocket = null
-            heartbeatJob?.cancel()
-            scheduleReconnect()
-          }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+              synchronized(realtimeLock) {
+                if (realtimeSocket === webSocket) realtimeSocket = null
+              }
+              heartbeatJob?.cancel()
+              scheduleReconnect()
+            }
 
-          override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            Log.w(TAG, "Realtime WebSocket failure: ${t.message}")
-            realtimeSocket = null
-            heartbeatJob?.cancel()
-            scheduleReconnect()
-          }
-        },
-      )
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+              Log.w(TAG, "Realtime WebSocket failure: ${t.message}")
+              synchronized(realtimeLock) {
+                if (realtimeSocket === webSocket) realtimeSocket = null
+              }
+              heartbeatJob?.cancel()
+              scheduleReconnect()
+            }
+          },
+        )
+    }
   }
 
-  private fun joinPostgresChannel(webSocket: WebSocket, table: String) {
+  private fun joinPostgresChannel(
+    webSocket: WebSocket,
+    table: String,
+    events: List<String> = listOf("*"),
+  ) {
     val ref = refCounter.getAndIncrement().toString()
     val token = accessToken ?: anonKey
+    val changeFilters =
+      events.map { evt ->
+        buildJsonObject {
+          put("event", evt)
+          put("schema", "public")
+          put("table", table)
+        }
+      }
     val envelope =
       buildJsonObject {
         put("topic", "realtime:public:$table")
@@ -808,18 +970,7 @@ constructor(
             put(
               "config",
               buildJsonObject {
-                put(
-                  "postgres_changes",
-                  JsonArray(
-                    listOf(
-                      buildJsonObject {
-                        put("event", "*")
-                        put("schema", "public")
-                        put("table", table)
-                      },
-                    ),
-                  ),
-                )
+                put("postgres_changes", JsonArray(changeFilters))
               },
             )
           },

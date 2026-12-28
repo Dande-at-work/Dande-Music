@@ -1,0 +1,97 @@
+name: Release Dande Music 1.4.12.15
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish v1.4.12.15 (Debug APK)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Accept Android SDK Licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+
+      - name: Build Universal GMS Debug APK
+        run: ./gradlew :app:assembleUniversalGmsDebug --no-daemon --max-workers=2
+
+      - name: Compute APK Info & Release Notes
+        id: apk_info
+        run: |
+          APK="app/build/outputs/apk/universalGms/debug/app-universal-gms-debug.apk"
+          test -f "$APK"
+          SIZE=$(ls -lh "$APK" | awk '{print $5}')
+          SHA256=$(sha256sum "$APK" | awk '{print $1}')
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          echo "size=$SIZE" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+
+          cat <<EOF > release_notes.md
+          > **Build Notice:** This APK (\`app-universal-gms-debug.apk\`) is a **debug-signed installable Android build** for device testing of Phase 1, Phase 2, and Phase 3. It is **not** a production-signed release.
+
+          ---
+
+          ### Version & APK Verification
+          - **Version:** \`1.4.12.15\` (\`v1.4.12.15\`)
+          - **Asset:** \`app-universal-gms-debug.apk\`
+          - **Size:** \`${SIZE}\`
+          - **SHA-256:** \`${SHA256}\`
+
+          ### What's Included
+
+          #### Phase 1 — Lyric Story Cards & Weekly Vibe Receipt
+          - **Lyric Story Cards (9:16):** Downstream share card generator from the existing lyrics view (existing lyrics engine, parsing, and romanization remain completely untouched).
+          - **Weekly Vibe Receipt:** Weekly listening summary receipt accessible from Stats, saved to \`Pictures/Dande Music\` (legacy Wrapped export behavior unchanged).
+
+          #### Phase 2 — Music Status & Timestamped Song Notes
+          - **Expandable Music Status System:** Friends-only status chips with globally inclusive searchable presets, 60 Unicode code-point limit, 24-hour default expiry, and immediate clear/replace.
+          - **Timestamped Song Notes:** Optional note (<=140 chars) and playback timestamp attached via \`ShareTrackNoteDialog\` in Direct Chat while keeping 100% compatibility with legacy plain-text messages and standard track shares.
+
+          #### Phase 3 — Together Hours, Music Soulmates & Shared Blend
+          - **Together Hours (3C):** Host-local monotonic-clock accumulator (\`SystemClock.elapsedRealtime()\`) counting only when the host is playing with >=2 connected participants, with 30-second checkpointing for crash recovery and fresh \`sessionId\` on host transfer. Displayed in Listen Together below connected users.
+          - **Music Soulmates (3A):** Compact mutual opt-in 30-day taste snapshots with Weighted Jaccard similarity (\`0.50 A + 0.30 G + 0.20 T\`, with sparse-genre fallback \`0.714 A + 0.286 T\`), strict server/client payload limits, non-recursive \`private.is_current_user_taste_opted_in()\` RLS design, and fail-safe opt-out that tracks pending remote deletion until confirmed by the server.
+          - **Shared Blend (3B):** Local-only Room playlist generator (\`PlaylistEntity\` / \`PlaylistSongMap\`) using 8/6/4/2 target allocation, strict track-ID deduplication, deterministic backfill, and honest partial-save handling (never duplicates tracks to force 20; skips empty playlists).
+
+          ### Installation Instructions
+          1. Download \`app-universal-gms-debug.apk\` from the **Assets** section below.
+          2. On your Android device (Android 8.0 / API 26+), open the downloaded APK and allow **Install unknown apps** if prompted.
+          3. Because this build is signed with a **debug keystore**, Android may refuse to install it over a production-signed Dande Music install. If you see a signature conflict, install on a secondary profile/device or back up your data before uninstalling the previous build.
+          4. Optional integrity check: \`sha256sum app-universal-gms-debug.apk\` should match the checksum above.
+
+          ### Known Limitations
+          - **Device testing pending:** Automated unit tests (36/36 Phase 1–3 tests; 264/265 total with 1 pre-existing upstream failure in \`IconUtilsTest\`) and debug compilation passed locally. On-device QA is pending.
+          - **Manual Supabase Migrations:** Apply \`supabase/migrations/20261228000000_music_statuses.sql\` and \`supabase/migrations/20261228010000_friend_taste_snapshots.sql\` manually in the Supabase Dashboard SQL Editor to enable backend Music Status and Music Soulmates tables.
+          - **Together Hours** totals are strictly local to each host device and do not synchronize across devices.
+          - **Shared Blend** playlists are saved locally on the device via Room and are not remotely synced with friends.
+          EOF
+
+      - name: Publish Public GitHub Release v1.4.12.15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.4.12.15 >/dev/null 2>&1; then
+            echo "Release v1.4.12.15 already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release create v1.4.12.15 \
+            "${{ steps.apk_info.outputs.path }}" \
+            --title "Dande Music 1.4.12.15" \
+            --notes-file release_notes.md \
+            --latest

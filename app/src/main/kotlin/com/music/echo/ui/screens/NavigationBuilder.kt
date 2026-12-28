@@ -165,6 +165,8 @@ fun NavGraphBuilder.navigationBuilder(
 
   composable("wrapped") { com.music.echo.ui.screens.wrapped.WrappedScreen(navController) }
 
+  composable("weekly_vibe") { echo.music.iad1tya.ui.screens.weekly.WeeklyVibeScreen(navController) }
+
   composable("mood_and_genres") { MoodAndGenresScreen(navController, scrollBehavior) }
 
   composable("account") { AccountScreen(navController, scrollBehavior) }

@@ -93,6 +93,8 @@ fun FriendsAndChatsScreen(
   val needsOnboarding by viewModel.needsOnboarding.collectAsState()
   val isLoading by viewModel.isLoading.collectAsState()
   val friends by viewModel.friends.collectAsState()
+  val musicStatuses by viewModel.musicStatuses.collectAsState()
+  val musicStatusesUnavailable by viewModel.musicStatusesUnavailable.collectAsState()
   val incomingRequests by viewModel.incomingRequests.collectAsState()
   val chats by viewModel.chats.collectAsState()
   val searchResults by viewModel.searchResults.collectAsState()
@@ -111,6 +113,7 @@ fun FriendsAndChatsScreen(
   var selectedTab by remember { mutableIntStateOf(0) }
   var searchQuery by remember { mutableStateOf("") }
   var showEditProfileDialog by remember { mutableStateOf(false) }
+  var showStatusPicker by remember { mutableStateOf(false) }
 
   LaunchedEffect(errorMessage) {
     errorMessage?.let {
@@ -300,6 +303,51 @@ fun FriendsAndChatsScreen(
               contentPadding = PaddingValues(16.dp),
               verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+              item(key = "my_music_status") {
+                val myStatus = uid?.let { musicStatuses[it] }
+                Surface(
+                  color = cardColor,
+                  border = cardBorder,
+                  shape = RoundedCornerShape(18.dp),
+                  modifier = Modifier.fillMaxWidth().clickable { showStatusPicker = true },
+                ) {
+                  Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                  ) {
+                    if (myStatus != null) {
+                      MusicStatusChip(
+                        status = myStatus,
+                        showExpiry = true,
+                        onClick = { showStatusPicker = true },
+                        modifier = Modifier.weight(1f, fill = false),
+                      )
+                      Spacer(Modifier.width(8.dp))
+                      Text(
+                        text = if (myStatus.isExpired()) "Expired" else "Edit",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = accentColor,
+                        fontWeight = FontWeight.SemiBold,
+                      )
+                    } else {
+                      Text(
+                        text = "Set a Music Status…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = textSecondary,
+                        modifier = Modifier.weight(1f),
+                      )
+                      Text(
+                        text = "Add",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = accentColor,
+                        fontWeight = FontWeight.SemiBold,
+                      )
+                    }
+                  }
+                }
+              }
+
               item {
                 OutlinedTextField(
                   value = searchQuery,
@@ -383,6 +431,7 @@ fun FriendsAndChatsScreen(
                   items(activeFriends, key = { "active_${it.friendUid}" }) { friend ->
                     FriendRow(
                       friend = friend,
+                      musicStatus = musicStatuses[friend.friendUid],
                       cardColor = cardColor,
                       cardBorder = cardBorder,
                       accentColor = accentColor,
@@ -420,6 +469,7 @@ fun FriendsAndChatsScreen(
                   items(offlineFriends, key = { "offline_${it.friendUid}" }) { friend ->
                     FriendRow(
                       friend = friend,
+                      musicStatus = musicStatuses[friend.friendUid],
                       cardColor = cardColor,
                       cardBorder = cardBorder,
                       accentColor = accentColor,
@@ -536,6 +586,16 @@ fun FriendsAndChatsScreen(
         }
       }
     }
+  }
+
+  if (showStatusPicker) {
+    MusicStatusPickerSheet(
+      currentStatus = uid?.let { musicStatuses[it] },
+      unavailableMessage = musicStatusesUnavailable,
+      onSetStatus = { text, category, emoji -> viewModel.setMusicStatus(text, category, emoji) },
+      onClearStatus = { viewModel.clearMusicStatus() },
+      onDismiss = { showStatusPicker = false },
+    )
   }
 }
 
@@ -721,6 +781,7 @@ private fun FriendRequestRow(
 @Composable
 private fun FriendRow(
   friend: FriendEntry,
+  musicStatus: echo.music.iad1tya.social.MusicStatus? = null,
   cardColor: Color,
   cardBorder: BorderStroke?,
   accentColor: Color,
@@ -817,6 +878,10 @@ private fun FriendRow(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
+          if (musicStatus != null && !musicStatus.isExpired()) {
+            Spacer(Modifier.height(4.dp))
+            MusicStatusChip(status = musicStatus)
+          }
         }
         if (isListening) {
           AnimatedEqualizerBars(color = accentColor)
