@@ -1263,13 +1263,14 @@ class ListenTogetherClient @Inject constructor(private val context: Context) {
             codec.decodePayload(msgType, payloadBytes, detectedFormat) as? ChatMessagePayload
               ?: return
 
-          if (payload.message.startsWith(HIDDEN_GUEST_CTRL_PREFIX)) {
-            val rawJson = payload.message.removePrefix(HIDDEN_GUEST_CTRL_PREFIX)
-            val decoded =
-              runCatching { json.decodeFromString(PlaybackActionPayload.serializer(), rawJson) }
-                .getOrNull()
+          if (ParticipantControlRouter.isReservedControlMessage(payload.message)) {
+            val decoded = ParticipantControlRouter.decodeHiddenControl(payload.message, json)
             if (decoded != null) {
-              log(LogLevel.DEBUG, "Hidden guest control received", "From: ${payload.userId}, action: ${decoded.action}")
+              log(
+                LogLevel.DEBUG,
+                "Hidden guest control received",
+                "From: ${payload.userId}, action: ${decoded.action}",
+              )
               scope.launch {
                 _events.emit(
                   ListenTogetherEvent.GuestControlReceived(
@@ -1278,6 +1279,8 @@ class ListenTogetherClient @Inject constructor(private val context: Context) {
                   ),
                 )
               }
+            } else {
+              log(LogLevel.WARNING, "Dropped malformed reserved control message", "From: ${payload.userId}")
             }
             return
           }
@@ -1529,13 +1532,7 @@ class ListenTogetherClient @Inject constructor(private val context: Context) {
     sendMessage(MessageTypes.PLAYBACK_ACTION, enrichedPayload)
 
     try {
-      val controlText =
-        HIDDEN_GUEST_CTRL_PREFIX +
-          json.encodeToString(PlaybackActionPayload.serializer(), enrichedPayload)
-      val chatElement =
-        json.encodeToJsonElement(ChatPayload.serializer(), ChatPayload(controlText))
-      val rawEnvelope =
-        json.encodeToString(Message.serializer(), Message(MessageTypes.CHAT, chatElement))
+      val rawEnvelope = ParticipantControlRouter.encodeHiddenControlEnvelope(enrichedPayload, json)
       val sent = webSocket?.send(rawEnvelope) ?: false
       if (!sent) {
         log(LogLevel.ERROR, "Failed to send raw JSON hidden guest control", enrichedPayload.action)

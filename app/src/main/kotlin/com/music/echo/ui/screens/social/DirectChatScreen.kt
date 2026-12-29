@@ -63,6 +63,7 @@ import echo.music.iad1tya.social.SocialTrack
 import echo.music.iad1tya.social.SocialViewModel
 import echo.music.iad1tya.ui.theme.isNothingTheme
 import echo.music.iad1tya.ui.theme.nothing
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -81,6 +82,34 @@ fun DirectChatScreen(
   val currentUser by viewModel.currentUser.collectAsState()
   val messages by viewModel.messages.collectAsState()
   val roomState by (listenTogetherManager?.roomState?.collectAsState() ?: remember { mutableStateOf(null) })
+  val localDatabase = echo.music.iad1tya.LocalDatabase.current
+  val soulmatesOptedIn by viewModel.soulmatesOptedIn.collectAsState()
+  val soulmatesPendingDeletion by viewModel.soulmatesPendingDeletion.collectAsState()
+  val soulmatesResult by viewModel.soulmatesResult.collectAsState()
+  val soulmatesStatus by viewModel.soulmatesStatus.collectAsState()
+  val soulmatesLoading by viewModel.soulmatesLoading.collectAsState()
+  val myTasteSnapshot by viewModel.myTasteSnapshot.collectAsState()
+  val friendTasteSnapshot by viewModel.friendTasteSnapshot.collectAsState()
+  val togetherTotals by viewModel.togetherTotals.collectAsState()
+  val friendTogether = togetherTotals[friendUid]
+
+  LaunchedEffect(listenTogetherManager, viewModel) {
+    listenTogetherManager?.onFriendshipSegmentCommitted = { segId, fUid, room, endedAt, durationMs ->
+      viewModel.enqueueTogetherSegment(
+        segmentId = segId,
+        friendUid = fUid,
+        roomCode = room,
+        endedAtEpochMs = endedAt,
+        durationMs = durationMs,
+      )
+    }
+  }
+
+  LaunchedEffect(friendUid, uid) {
+    if (uid != null) {
+      viewModel.refreshSoulmates(friendUid, mySnapshot = myTasteSnapshot)
+    }
+  }
 
   val isNothing = MaterialTheme.isNothingTheme
   val nothingTokens = MaterialTheme.nothing
@@ -188,7 +217,10 @@ fun DirectChatScreen(
           // Quick send active Listen Together room invite
           roomState?.roomCode?.let { activeCode ->
             IconButton(
-              onClick = { viewModel.sendRoomInvite(friendUid, activeCode) },
+              onClick = {
+                listenTogetherManager?.bindFriendToRoom(activeCode, friendUid)
+                viewModel.sendRoomInvite(friendUid, activeCode)
+              },
             ) {
               Icon(
                 painter = painterResource(R.drawable.group),
@@ -251,9 +283,87 @@ fun DirectChatScreen(
       }
     },
   ) { padding ->
-    Box(
+    Column(
       modifier = Modifier.fillMaxSize().padding(padding).background(bgColor),
     ) {
+      if (friendTogether != null && friendTogether.displayTotalMs > 0L) {
+        Surface(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+          shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 12.dp),
+          color = surface1,
+          border = border,
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text =
+                if (friendTogether.pendingLocalMs > 0L) {
+                  "Together Hours (sync pending)"
+                } else {
+                  "Together Hours"
+                },
+              style = MaterialTheme.typography.labelMedium,
+              color = textSecondary,
+            )
+            Text(
+              text = echo.music.iad1tya.listentogether.TogetherSessionAccumulator.formatDuration(
+                friendTogether.displayTotalMs,
+              ),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              color = accentColor,
+            )
+          }
+        }
+      }
+      MusicSoulmatesCard(
+        friendName = friendName,
+        optedIn = soulmatesOptedIn,
+        pendingRemoteDeletion = soulmatesPendingDeletion,
+        statusMessage = soulmatesStatus,
+        result = soulmatesResult,
+        isLoading = soulmatesLoading,
+        onToggleOptIn = { enabled ->
+          viewModel.setSoulmatesOptIn(enabled, friendUid, mySnapshot = myTasteSnapshot)
+        },
+        onRetryDeletion = { viewModel.retrySoulmatesDeletion() },
+        onCreateSharedBlend = {
+          playbackScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val generator =
+              echo.music.iad1tya.social.SharedBlendGenerator(
+                store = echo.music.iad1tya.social.RoomLocalBlendPlaylistStore(localDatabase),
+              )
+            val outcome =
+              runCatching {
+                generator.generateAndSaveLocally(
+                  friendUid = friendUid,
+                  friendName = friendName,
+                  userATracks = myTasteSnapshot?.topTracks.orEmpty(),
+                  userBTracks = friendTasteSnapshot?.topTracks.orEmpty(),
+                )
+              }.getOrElse {
+                echo.music.iad1tya.social.SharedBlendResult.NoEligibleTracks(
+                  it.message ?: "Could not create Shared Blend right now.",
+                )
+              }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+              val msg =
+                when (outcome) {
+                  is echo.music.iad1tya.social.SharedBlendResult.Created -> outcome.message
+                  is echo.music.iad1tya.social.SharedBlendResult.NoEligibleTracks -> outcome.message
+                }
+              Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+            }
+          }
+        },
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+      )
+      Box(
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+      ) {
       if (messages.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
           Text(
@@ -285,6 +395,7 @@ fun DirectChatScreen(
                     if (listenTogetherManager != null) {
                       val joinName = currentUser?.displayName?.ifBlank { "Dande Listener" } ?: "Dande Listener"
                       listenTogetherManager.connect()
+                      listenTogetherManager.bindFriendToRoom(code, friendUid)
                       listenTogetherManager.joinRoom(code, joinName)
                       navController.navigate("listen_together_from_topbar")
                     } else {
@@ -336,6 +447,7 @@ fun DirectChatScreen(
             }
           }
         }
+      }
       }
     }
   }

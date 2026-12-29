@@ -1,8 +1,10 @@
 {
   "features": [
+    "Friendship Together Hours: shared cumulative listening totals per accepted friendship across Listen Together rooms, backed by offline-first idempotent outbox and server-validated segment RPC (zero forged totals, duplicate/overlap safe; requires pending Supabase migration)",
+    "Music Soulmates & Shared Blend UI: mutual opt-in/opt-out taste matching card with fail-safe pending-deletion retry in Direct Chat, plus 1-tap local Shared Blend playlist creation",
+    "Delete Social Data: two-step in-app social profile, friends, DMs, status, and taste snapshot deletion flow inside Edit Profile (local downloads and playlists preserved)",
     "Lyric Story Cards & Weekly Vibe Receipt: export 9:16 lyric story cards and weekly listening receipts to Pictures/Dande Music (existing lyrics engine untouched)",
     "Music Status & Timestamped Song Notes: friends-only 24-hour music status chips (60 code-point limit, globally inclusive presets) and optional 140-character notes with playback timestamps in Direct Chat",
-    "Together Hours, Music Soulmates & Shared Blend: host-local monotonic Together Hours card in Listen Together, mutual opt-in 30-day Music Soulmates taste matching with fail-safe opt-out, and local-only Shared Blend playlist generation (8/6/4/2 target with strict deduplication)",
     "Liquid Glass Pop-Up Banner: floating top notification banner for both Personal DMs and Listen Together Room Chat with frosted translucent backdrop, specular gradient border, swipe-up dismiss, 4s auto-hide, theme adaptation, and zero-interruption navigation",
     "Friends & Direct Messaging: migrated to Supabase (Auth, REST, and Realtime) with anonymous sign-ins and a floating top-of-screen in-app message pop-up banner (swipe up to dismiss, tap to jump straight into chat without pausing music)",
     "Android Auto: \"Lossless\" and \"Mix\" after the artist when they apply, a button to turn the Mix on or off for the queue playing, and the radio button next to like so the small player shows it",
@@ -27,6 +29,8 @@
     "Search: a Top results section with what the search is most likely for, of any kind, then the sections by kind with the most relevant first; results are asked for while typing, so they open ready"
   ],
   "bug_fixes": [
+    "Listen Together: enforce authoritative host playback control (guests intercept Play/Pause/Next/Previous/Seek/queue changes before local ExoPlayer mutation, deduplicate dual-channel commands, suppress host echoes, keep Protobuf-safe raw JSON control envelopes out of chat UI, and sync all guests on reconnect)",
+    "Together Hours: fix potential crash-recovery double-counting with atomic SharedPreferences checkpoint IDs and observe room membership changes including UserLeft",
     "Friends & Direct Messaging: fix Flow invariant violation crash in SocialRepository by replacing concurrent flow {} emitters with thread-safe callbackFlow (trySend + awaitClose), and route remaining Player/MiniPlayer replay controls through PlayerConnection for Listen Together guest sync",
     "Friends & Direct Messaging: fix crash on opening Friends (NetworkOnMainThreadException) by moving all Supabase REST observe flows onto Dispatchers.IO",
     "Listen Together: fix Room Chat bottom clearance (dynamic navigationBars + MiniPlayerHeight without double-padding), respect allowParticipantControl in FloatingMiniPlayer, route MiniPlayer/Player skip & seek controls through PlayerConnection, and intercept guest playQueue track selection to control the host",

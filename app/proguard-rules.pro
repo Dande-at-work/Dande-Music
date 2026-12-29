@@ -185,6 +185,18 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+## Supabase Social / Phase 2 & 3 Serialization
+-keep class echo.music.iad1tya.social.** { *; }
+-keepclassmembers class echo.music.iad1tya.social.** {
+    *;
+}
+-keepclassmembers class echo.music.iad1tya.social.** {
+    *** Companion;
+}
+-keepclasseswithmembers class echo.music.iad1tya.social.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
 # ONNX Runtime (Beat This! beat tracking): its JNI code finds these classes, fields and methods
 # by name; renamed or removed by R8 the native run() aborts the process.
 -keep class ai.onnxruntime.** { *; }

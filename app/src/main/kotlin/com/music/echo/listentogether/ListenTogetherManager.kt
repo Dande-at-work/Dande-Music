@@ -112,10 +112,39 @@ constructor(
   private val togetherAccumulator =
     TogetherSessionAccumulator(
       store = SharedPreferencesTogetherHoursStore(context),
-    )
+    ).also { acc ->
+      acc.onSegmentCommitted = { checkpointId, deltaMs, _ ->
+        val roomCode = roomState.value?.roomCode?.trim()?.uppercase().orEmpty()
+        if (roomCode.isNotEmpty() && deltaMs > 0L) {
+          val friends = boundFriendsByRoom[roomCode]?.toSet().orEmpty()
+          val endedAtMs = System.currentTimeMillis()
+          for (friendUid in friends) {
+            val segId =
+              java.util.UUID.nameUUIDFromBytes("$checkpointId:$friendUid".toByteArray()).toString()
+            onFriendshipSegmentCommitted?.invoke(segId, friendUid, roomCode, endedAtMs, deltaMs)
+          }
+        }
+      }
+    }
+  private val boundFriendsByRoom =
+    java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+  @Volatile
+  var onFriendshipSegmentCommitted:
+    ((segmentId: String, friendUid: String, roomCode: String, endedAtEpochMs: Long, durationMs: Long) -> Unit)? =
+    null
   private val _togetherHours = MutableStateFlow(togetherAccumulator.currentSnapshot())
   val togetherHours: StateFlow<TogetherHoursSnapshot> = _togetherHours.asStateFlow()
   private var togetherCheckpointJob: Job? = null
+  private val hostCommandDedup = HostCommandDeduplicator()
+
+  fun bindFriendToRoom(roomCode: String, friendUid: String) {
+    val cleanRoom = roomCode.trim().uppercase()
+    val cleanFriend = friendUid.trim()
+    if (cleanRoom.isEmpty() || cleanFriend.isEmpty()) return
+    boundFriendsByRoom
+      .getOrPut(cleanRoom) { java.util.Collections.synchronizedSet(linkedSetOf()) }
+      .add(cleanFriend)
+  }
 
   val isInRoom: Boolean
     get() = client.isInRoom
@@ -167,7 +196,7 @@ constructor(
     object : Player.Listener {
       override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         try {
-          if (isSyncing || !canControlMusic || !isInRoom) return
+          if (isSyncing || !isHost || !isInRoom) return
 
           val connection = playerConnection ?: return
           val player = connection.player
@@ -227,7 +256,7 @@ constructor(
 
       override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         try {
-          if (isSyncing || !canControlMusic || !isInRoom) return
+          if (isSyncing || !isHost || !isInRoom) return
           if (mediaItem == null) return
 
           val connection = playerConnection ?: return
@@ -248,7 +277,12 @@ constructor(
             if (isPlaying) {
               Timber.tag(TAG).d("Host is playing during track change, sending PLAY at pos=0")
               sendPlaybackActionWithSync {
-                client.sendPlaybackAction(PlaybackActions.PLAY, position = 0L)
+                hostCommandDedup.recordHostBroadcast(PlaybackActions.PLAY, metadata.id, 0L)
+                client.sendPlaybackAction(
+                  PlaybackActions.PLAY,
+                  position = 0L,
+                  serverTime = System.currentTimeMillis(),
+                )
               }
             }
           }
@@ -263,7 +297,7 @@ constructor(
         reason: Int,
       ) {
         try {
-          if (isSyncing || !canControlMusic || !isInRoom) return
+          if (isSyncing || !isHost || !isInRoom) return
 
           if (reason == Player.DISCONTINUITY_REASON_SEEK) {
             if (oldPosition.mediaItemIndex != newPosition.mediaItemIndex) {
@@ -308,7 +342,7 @@ constructor(
   }
 
   private fun broadcastSeek(positionMs: Long) {
-    if (!canControlMusic || !isInRoom) return
+    if (!isHost || !isInRoom) return
     val now = System.currentTimeMillis()
     if (kotlin.math.abs(positionMs - lastSentSeekPos) < 250L && (now - lastSentSeekTime) < 350L) {
       return
@@ -316,11 +350,12 @@ constructor(
     lastSentSeekPos = positionMs
     lastSentSeekTime = now
     Timber.tag(TAG).d("Host broadcasting SEEK to $positionMs")
+    hostCommandDedup.recordHostBroadcast(PlaybackActions.SEEK, lastSyncedTrackId, positionMs)
     client.sendPlaybackAction(PlaybackActions.SEEK, position = positionMs, serverTime = now)
   }
 
   private fun sendPlaybackActionWithSync(action: () -> Unit) {
-    if (!canControlMusic) return
+    if (!isHost) return
     isSyncing = true
     action()
     scope.launch {
@@ -358,7 +393,10 @@ constructor(
     connection.onGuestPlayQueue =
       if (isInRoom && !isHost && allowParticipantControl) {
         { queue ->
-          val meta = queue.preloadItem
+          val meta =
+            queue.preloadItem
+              ?: (queue as? echo.music.iad1tya.playback.queues.ListQueue)
+                ?.let { lq -> lq.items.getOrNull(lq.startIndex)?.metadata }
           if (meta != null) {
             val trackInfo =
               TrackInfo(
@@ -385,7 +423,33 @@ constructor(
             )
             true
           } else {
-            false
+            // Always intercept so guest never mutates local ExoPlayer queue and diverges.
+            scope.launch(Dispatchers.IO) {
+              val status = runCatching { queue.getInitialStatus() }.getOrNull()
+              val resolvedMeta = status?.items?.getOrNull(status.mediaItemIndex)?.metadata
+              if (resolvedMeta != null && isInRoom && !isHost && allowParticipantControl) {
+                val trackInfo =
+                  TrackInfo(
+                    id = resolvedMeta.id,
+                    title = resolvedMeta.title,
+                    artist = resolvedMeta.artists.joinToString(", ") { it.name },
+                    album = resolvedMeta.album?.title,
+                    duration = if (resolvedMeta.duration > 0) resolvedMeta.duration.toLong() * 1000 else 180000L,
+                    thumbnail = resolvedMeta.thumbnailUrl,
+                    suggestedBy = resolvedMeta.suggestedBy,
+                  )
+                client.sendHiddenGuestControl(
+                  PlaybackActionPayload(
+                    action = PlaybackActions.CHANGE_TRACK,
+                    trackId = trackInfo.id,
+                    position = 0L,
+                    trackInfo = trackInfo,
+                    serverTime = System.currentTimeMillis(),
+                  ),
+                )
+              }
+            }
+            true
           }
         }
       } else {
@@ -394,7 +458,7 @@ constructor(
 
     connection.onSeek = { position ->
       try {
-        if (canControlMusic && isInRoom) {
+        if (isHost && isInRoom && !isSyncing) {
           broadcastSeek(position)
         }
       } catch (e: Exception) {
@@ -404,9 +468,12 @@ constructor(
 
     connection.onSkipPrevious = {
       try {
-        if (canControlMusic && !isSyncing) {
-          Timber.tag(TAG).d("Skip Previous triggered")
-          sendPlaybackActionWithSync { client.sendPlaybackAction(PlaybackActions.SKIP_PREV) }
+        if (isHost && isInRoom && !isSyncing) {
+          Timber.tag(TAG).d("Host Skip Previous triggered")
+          sendPlaybackActionWithSync {
+            hostCommandDedup.recordHostBroadcast(PlaybackActions.SKIP_PREV)
+            client.sendPlaybackAction(PlaybackActions.SKIP_PREV)
+          }
         }
       } catch (e: Exception) {
         Timber.tag(TAG).e(e, "Error in onSkipPrevious")
@@ -414,9 +481,12 @@ constructor(
     }
     connection.onSkipNext = {
       try {
-        if (canControlMusic && !isSyncing) {
-          Timber.tag(TAG).d("Skip Next triggered")
-          sendPlaybackActionWithSync { client.sendPlaybackAction(PlaybackActions.SKIP_NEXT) }
+        if (isHost && isInRoom && !isSyncing) {
+          Timber.tag(TAG).d("Host Skip Next triggered")
+          sendPlaybackActionWithSync {
+            hostCommandDedup.recordHostBroadcast(PlaybackActions.SKIP_NEXT)
+            client.sendPlaybackAction(PlaybackActions.SKIP_NEXT)
+          }
         }
       } catch (e: Exception) {
         Timber.tag(TAG).e(e, "Error in onSkipNext")
@@ -424,8 +494,8 @@ constructor(
     }
     connection.onRestartSong = {
       try {
-        if (canControlMusic && !isSyncing) {
-          Timber.tag(TAG).d("Restart Song triggered (sending 1ms as 0ms workaround)")
+        if (isHost && isInRoom && !isSyncing) {
+          Timber.tag(TAG).d("Host Restart Song triggered (sending 1ms as 0ms workaround)")
           broadcastSeek(1L)
         }
       } catch (e: Exception) {
@@ -433,28 +503,22 @@ constructor(
       }
     }
 
-    if (isInRoom && canControlMusic) {
+    if (isInRoom && isHost) {
       if (!playerListenerRegistered) {
         try {
           connection.player.addListener(playerListener)
           playerListenerRegistered = true
-          Timber.tag(TAG).d("Added player listener for room sync")
+          Timber.tag(TAG).d("Added player listener as authoritative host")
         } catch (e: Exception) {
           Timber.tag(TAG).e(e, "Failed to add player listener")
           playerListenerRegistered = false
         }
       }
-      if (isHost) {
-        startQueueSyncObservation()
-        startHeartbeat()
-        startVolumeSyncObservation()
-      } else if (allowParticipantControl) {
-        startQueueSyncObservation()
-        stopHeartbeat()
-        stopVolumeSyncObservation()
-      }
+      startQueueSyncObservation()
+      startHeartbeat()
+      startVolumeSyncObservation()
     } else {
-      if (playerListenerRegistered && !isHost) {
+      if (playerListenerRegistered) {
         try {
           connection.player.removeListener(playerListener)
           playerListenerRegistered = false
@@ -462,13 +526,9 @@ constructor(
           Timber.tag(TAG).e(e, "Failed to remove player listener")
         }
       }
-      if (!isHost) {
-        stopQueueSyncObservation()
-      }
-      if (!canControlMusic) {
-        stopHeartbeat()
-        stopVolumeSyncObservation()
-      }
+      stopQueueSyncObservation()
+      stopHeartbeat()
+      stopVolumeSyncObservation()
     }
     updateGuestMuteState()
   }
@@ -530,6 +590,19 @@ constructor(
         .map { it?.allowParticipantControl ?: false }
         .distinctUntilChanged()
         .collect { refreshSyncCapabilities() }
+    }
+
+    scope.launch {
+      roomState
+        .map { state ->
+          state?.users
+            ?.filter { it.isConnected }
+            ?.map { "${it.userId.trim()}:${it.username}" }
+            ?.sorted()
+            .orEmpty()
+        }
+        .distinctUntilChanged()
+        .collect { syncTogetherHours() }
     }
   }
 
@@ -598,9 +671,16 @@ constructor(
         updateGuestMuteState()
       }
       is ListenTogetherEvent.PlaybackSync -> {
-        Timber.tag(TAG).d("PlaybackSync received: ${event.action.action}")
-        if (isHost && !allowParticipantControl) return
-        handlePlaybackSync(event.action)
+        Timber.tag(TAG).d("PlaybackSync received: ${event.action.action} (isHost=$isHost)")
+        if (isHost) {
+          handleHostGuestControl(
+            senderUserId = null,
+            action = event.action,
+            fromPlaybackSyncFallback = true,
+          )
+        } else {
+          handlePlaybackSync(event.action)
+        }
       }
       is ListenTogetherEvent.UserJoined -> {
         Timber.tag(TAG).d("[SYNC] User joined: ${event.username}")
@@ -618,7 +698,12 @@ constructor(
               if (player.playWhenReady) {
                 val pos = player.currentPosition
                 Timber.tag(TAG).d("[SYNC] Host playing, sending PLAY at $pos for new joiner")
-                client.sendPlaybackAction(PlaybackActions.PLAY, position = pos)
+                hostCommandDedup.recordHostBroadcast(PlaybackActions.PLAY, metadata.id, pos)
+                client.sendPlaybackAction(
+                  PlaybackActions.PLAY,
+                  position = pos,
+                  serverTime = System.currentTimeMillis(),
+                )
               }
             }
           } catch (e: Exception) {
@@ -641,7 +726,7 @@ constructor(
           .d(
             "SyncStateReceived: playing=${event.state.isPlaying}, pos=${event.state.position}, track=${event.state.currentTrack?.id}",
           )
-        if (isGuestPlaybackRestricted) {
+        if (isInRoom && !isHost) {
           handleSyncState(event.state)
         }
       }
@@ -720,7 +805,7 @@ constructor(
 
             scope.launch {
               delay(1000)
-              if (isGuestPlaybackRestricted && smartResyncEnabled.value) {
+              if (isInRoom && !isHost && smartResyncEnabled.value) {
                 Timber.tag(TAG).d("Requesting fresh sync after reconnect (Smart Resync)")
                 requestSync()
               }
@@ -740,12 +825,25 @@ constructor(
       }
       is ListenTogetherEvent.HostChanged -> {
         Timber.tag(TAG).d("Host changed: new host is ${event.newHostName} (${event.newHostId})")
+        hostCommandDedup.clear()
         refreshSyncCapabilities()
 
         val nowIsHost = event.newHostId == userId.value
-        val connectedCount = roomState.value?.users?.count { it.isConnected } ?: 0
+        val myUid = userId.value?.trim()
+        val connectedUsers = roomState.value?.users?.filter { it.isConnected }.orEmpty()
+        val peerKeys =
+          connectedUsers
+            .filter { u -> myUid.isNullOrEmpty() || u.userId.trim() != myUid }
+            .mapNotNull { u -> u.username.trim().lowercase().takeIf { it.isNotEmpty() } }
+            .toSet()
         val playing = playerConnection?.player?.playWhenReady == true
-        _togetherHours.value = togetherAccumulator.onHostChange(nowIsHost, connectedCount, playing)
+        _togetherHours.value =
+          togetherAccumulator.onHostChange(
+            nowIsHost = nowIsHost,
+            connectedParticipantCount = connectedUsers.size,
+            isPlaying = playing,
+            connectedPeerKeys = peerKeys,
+          )
         if (nowIsHost) {
           startTogetherCheckpointLoop()
         } else {
@@ -786,12 +884,19 @@ constructor(
         cleanup()
       }
       is ListenTogetherEvent.ChatMessageReceived -> {
+        if (ParticipantControlRouter.isReservedControlMessage(event.payload.message)) {
+          return
+        }
         Timber.tag(TAG).d("Chat message received from ${event.payload.username}")
         wsChatMessages.add(event.payload)
         publishMergedChatMessages()
       }
       is ListenTogetherEvent.GuestControlReceived -> {
-        handleHostGuestControl(event.senderUserId, event.payload)
+        handleHostGuestControl(
+          senderUserId = event.senderUserId,
+          action = event.payload,
+          fromPlaybackSyncFallback = false,
+        )
       }
       is ListenTogetherEvent.RoomSettingsChanged -> {
         Timber.tag(TAG)
@@ -815,6 +920,7 @@ constructor(
     stopVolumeSyncObservation()
     stopFirestoreChatObservation()
     stopTogetherCheckpointLoop()
+    hostCommandDedup.clear()
     _togetherHours.value = togetherAccumulator.endSession()
 
     lastSyncedIsPlaying = null
@@ -950,28 +1056,56 @@ constructor(
     }
   }
 
-  private fun handleHostGuestControl(senderUserId: String, action: PlaybackActionPayload) {
-    val cleanSenderId = senderUserId.trim()
+  private fun handleHostGuestControl(
+    senderUserId: String?,
+    action: PlaybackActionPayload,
+    fromPlaybackSyncFallback: Boolean,
+  ) {
+    val cleanSenderId = senderUserId?.trim().orEmpty()
     android.util.Log.d(
       "ListenTogetherSync",
-      "Host received GuestControlReceived: sender=$cleanSenderId, action=${action.action}, allow=$allowParticipantControl, isHost=$isHost",
+      "Host received control: sender=$cleanSenderId, action=${action.action}, fallback=$fromPlaybackSyncFallback, allow=$allowParticipantControl, isHost=$isHost",
     )
     if (!isHost || !allowParticipantControl) return
-    val isParticipant =
-      roomState.value?.users?.any { it.userId.trim().equals(cleanSenderId, ignoreCase = false) } ==
-        true
-    if (!isParticipant) {
-      android.util.Log.w(
-        "ListenTogetherSync",
-        "Ignored GuestControlReceived from non-participant: $cleanSenderId",
+
+    if (!fromPlaybackSyncFallback) {
+      val allowed =
+        ParticipantControlRouter.canHostAcceptGuestControl(
+          isHost = isHost,
+          allowParticipantControl = allowParticipantControl,
+          senderUserId = cleanSenderId,
+          roomUsers = roomState.value?.users.orEmpty(),
+        )
+      if (!allowed) {
+        android.util.Log.w(
+          "ListenTogetherSync",
+          "Ignored GuestControlReceived from non-participant or disconnected user: $cleanSenderId",
+        )
+        Timber.tag(TAG).w("Ignored GuestControlReceived from non-participant: $cleanSenderId")
+        return
+      }
+    }
+
+    val acquired =
+      hostCommandDedup.tryAcquireGuestExecution(
+        action = action.action,
+        trackId = action.trackInfo?.id ?: action.trackId,
+        position = action.position,
+        isFromPlaybackSyncFallback = fromPlaybackSyncFallback,
       )
-      Timber.tag(TAG).w("Ignored GuestControlReceived from non-participant: $cleanSenderId")
+    if (!acquired) {
+      android.util.Log.d(
+        "ListenTogetherSync",
+        "Suppressed duplicate/echo command on host: action=${action.action}, fallback=$fromPlaybackSyncFallback",
+      )
       return
     }
+
     val connection = playerConnection ?: return
     val player = connection.player
-    Timber.tag(TAG).d("Host executing guest control from $senderUserId: ${action.action}")
+    Timber.tag(TAG).d("Host executing guest control from ${cleanSenderId.ifEmpty { "relay" }}: ${action.action}")
 
+    var deferClearSyncing = false
     isSyncing = true
     connection.allowInternalSync = true
     try {
@@ -985,10 +1119,13 @@ constructor(
           }
           connection.play()
           lastSyncedIsPlaying = true
+          val broadcastPos = player.currentPosition
+          val now = System.currentTimeMillis()
+          hostCommandDedup.recordHostBroadcast(PlaybackActions.PLAY, player.currentMediaItem?.mediaId, broadcastPos)
           client.sendPlaybackAction(
             PlaybackActions.PLAY,
-            position = player.currentPosition,
-            serverTime = System.currentTimeMillis(),
+            position = broadcastPos,
+            serverTime = now,
           )
         }
         PlaybackActions.PAUSE -> {
@@ -999,72 +1136,103 @@ constructor(
             }
           }
           lastSyncedIsPlaying = false
-          client.sendPlaybackAction(PlaybackActions.PAUSE, position = player.currentPosition)
+          val broadcastPos = player.currentPosition
+          hostCommandDedup.recordHostBroadcast(PlaybackActions.PAUSE, player.currentMediaItem?.mediaId, broadcastPos)
+          client.sendPlaybackAction(PlaybackActions.PAUSE, position = broadcastPos)
         }
         PlaybackActions.SEEK -> {
-          val pos = compensateLatencyMs(action.position ?: 0L, action.serverTime)
-          connection.seekTo(pos, onShownItem = false)
+          val targetPos =
+            if (action.position == 0L) 0L
+            else compensateLatencyMs(action.position ?: 0L, action.serverTime)
+          connection.seekTo(targetPos, onShownItem = false)
+          val now = System.currentTimeMillis()
+          hostCommandDedup.recordHostBroadcast(PlaybackActions.SEEK, player.currentMediaItem?.mediaId, targetPos)
           client.sendPlaybackAction(
             PlaybackActions.SEEK,
-            position = pos,
-            serverTime = System.currentTimeMillis(),
+            position = targetPos,
+            serverTime = now,
           )
         }
         PlaybackActions.SKIP_NEXT -> {
+          deferClearSyncing = true
           connection.seekToNext()
           scope.launch {
-            delay(150)
-            player.currentMetadata?.let { meta ->
-              lastSyncedTrackId = meta.id
-              sendTrackChangeInternal(meta)
-              if (player.playWhenReady) {
-                client.sendPlaybackAction(
-                  PlaybackActions.PLAY,
-                  position = player.currentPosition,
-                  serverTime = System.currentTimeMillis(),
-                )
+            try {
+              delay(150)
+              player.currentMetadata?.let { meta ->
+                lastSyncedTrackId = meta.id
+                sendTrackChangeInternal(meta)
+                if (player.playWhenReady) {
+                  val pos = player.currentPosition
+                  hostCommandDedup.recordHostBroadcast(PlaybackActions.PLAY, meta.id, pos)
+                  client.sendPlaybackAction(
+                    PlaybackActions.PLAY,
+                    position = pos,
+                    serverTime = System.currentTimeMillis(),
+                  )
+                }
               }
+            } finally {
+              delay(150)
+              isSyncing = false
             }
           }
         }
         PlaybackActions.SKIP_PREV -> {
-          connection.seekToPrevious()
+          deferClearSyncing = true
+          // Guest already resolved restart (>3s -> SEEK 0L) vs skip (SKIP_PREV).
+          if (player.hasPreviousMediaItem()) {
+            connection.skipToPreviousItem()
+          } else {
+            connection.seekTo(0L, onShownItem = false)
+          }
           scope.launch {
-            delay(150)
-            player.currentMetadata?.let { meta ->
-              lastSyncedTrackId = meta.id
-              sendTrackChangeInternal(meta)
-              if (player.playWhenReady) {
-                client.sendPlaybackAction(
-                  PlaybackActions.PLAY,
-                  position = player.currentPosition,
-                  serverTime = System.currentTimeMillis(),
-                )
+            try {
+              delay(150)
+              player.currentMetadata?.let { meta ->
+                lastSyncedTrackId = meta.id
+                sendTrackChangeInternal(meta)
+                if (player.playWhenReady) {
+                  val pos = player.currentPosition
+                  hostCommandDedup.recordHostBroadcast(PlaybackActions.PLAY, meta.id, pos)
+                  client.sendPlaybackAction(
+                    PlaybackActions.PLAY,
+                    position = pos,
+                    serverTime = System.currentTimeMillis(),
+                  )
+                }
               }
+            } finally {
+              delay(150)
+              isSyncing = false
             }
           }
         }
         PlaybackActions.CHANGE_TRACK -> {
           action.trackInfo?.let { track ->
             if (player.currentMediaItem?.mediaId != track.id) {
+              val targetPos = action.position ?: 0L
               applyPlaybackState(
                 currentTrack = track,
                 isPlaying = true,
-                position = action.position ?: 0L,
+                position = targetPos,
                 queue = action.queue,
                 queueTitle = action.queueTitle,
                 bypassBuffer = true,
               )
               lastSyncedTrackId = track.id
+              lastSyncedIsPlaying = true
+              hostCommandDedup.recordHostBroadcast(PlaybackActions.CHANGE_TRACK, track.id, targetPos)
               client.sendPlaybackAction(
                 PlaybackActions.CHANGE_TRACK,
                 trackInfo = track,
                 queue = action.queue,
                 queueTitle = action.queueTitle,
               )
+              hostCommandDedup.recordHostBroadcast(PlaybackActions.PLAY, track.id, targetPos)
               client.sendPlaybackAction(
                 PlaybackActions.PLAY,
-                position = action.position ?: 0L,
+                position = targetPos,
                 serverTime = System.currentTimeMillis(),
               )
             }
@@ -1074,9 +1242,11 @@ constructor(
       }
     } finally {
       connection.allowInternalSync = false
-      scope.launch {
-        delay(200)
-        isSyncing = false
+      if (!deferClearSyncing) {
+        scope.launch {
+          delay(200)
+          isSyncing = false
+        }
       }
     }
   }
@@ -1776,12 +1946,12 @@ constructor(
   }
 
   fun sendTrackChange(metadata: MediaMetadata) {
-    if (!canControlMusic || isSyncing) return
+    if (!isHost || isSyncing) return
     sendTrackChangeInternal(metadata)
   }
 
   private fun sendTrackChangeInternal(metadata: MediaMetadata) {
-    if (!canControlMusic) return
+    if (!isHost) return
 
     val durationMs = if (metadata.duration > 0) metadata.duration.toLong() * 1000 else 180000L
 
@@ -1814,6 +1984,7 @@ constructor(
       }
 
     sendPlaybackActionWithSync {
+      hostCommandDedup.recordHostBroadcast(PlaybackActions.CHANGE_TRACK, trackInfo.id, 0L)
       client.sendPlaybackAction(
         PlaybackActions.CHANGE_TRACK,
         queueTitle = currentTitle,
@@ -1833,7 +2004,7 @@ constructor(
         ?.map { windows -> windows.map { it.toTrackInfo() } }
         ?.distinctUntilChanged()
         ?.collectLatest { tracks ->
-          if (!canControlMusic || !isInRoom || isSyncing) return@collectLatest
+          if (!isHost || !isInRoom || isSyncing) return@collectLatest
 
           delay(500)
 
@@ -1913,9 +2084,9 @@ constructor(
   }
 
   fun requestSync() {
-    if (!isGuestPlaybackRestricted) {
+    if (!isInRoom || isHost) {
       Timber.tag(TAG)
-        .d("requestSync: not applicable (isGuestPlaybackRestricted=$isGuestPlaybackRestricted)")
+        .d("requestSync: not applicable (isInRoom=$isInRoom, isHost=$isHost)")
       return
     }
     Timber.tag(TAG).d("Requesting sync from server")
@@ -1928,7 +2099,6 @@ constructor(
 
   fun approveSuggestion(suggestionId: String) {
     if (!isHost) return
-
     client.approveSuggestion(suggestionId)
   }
 
@@ -1955,7 +2125,16 @@ constructor(
           if (player.playWhenReady && player.playbackState == Player.STATE_READY) {
             val pos = player.currentPosition
             Timber.tag(TAG).d("Host heartbeat: sending PLAY at pos $pos")
-            client.sendPlaybackAction(PlaybackActions.PLAY, position = pos)
+            hostCommandDedup.recordHostBroadcast(
+              PlaybackActions.PLAY,
+              player.currentMediaItem?.mediaId,
+              pos,
+            )
+            client.sendPlaybackAction(
+              PlaybackActions.PLAY,
+              position = pos,
+              serverTime = System.currentTimeMillis(),
+            )
           }
         }
       }
@@ -2085,6 +2264,9 @@ constructor(
                 firestoreChatMessages =
                   snap.documents.mapNotNull { doc ->
                     val text = doc.getString("text") ?: return@mapNotNull null
+                    if (ParticipantControlRouter.isReservedControlMessage(text)) {
+                      return@mapNotNull null
+                    }
                     val senderUid = doc.getString("senderUid") ?: ""
                     val senderName = doc.getString("senderName") ?: "Listener"
                     val ts =
@@ -2193,13 +2375,20 @@ constructor(
   }
 
   private fun syncTogetherHours() {
-    val connectedCount = roomState.value?.users?.count { it.isConnected } ?: 0
+    val myUid = userId.value?.trim()
+    val connectedUsers = roomState.value?.users?.filter { it.isConnected }.orEmpty()
+    val peerKeys =
+      connectedUsers
+        .filter { u -> myUid.isNullOrEmpty() || u.userId.trim() != myUid }
+        .mapNotNull { u -> u.username.trim().lowercase().takeIf { it.isNotEmpty() } }
+        .toSet()
     val playing = playerConnection?.player?.playWhenReady == true
     _togetherHours.value =
       togetherAccumulator.updateState(
         isHost = isHost,
-        connectedParticipantCount = connectedCount,
+        connectedParticipantCount = connectedUsers.size,
         isPlaying = playing,
+        connectedPeerKeys = peerKeys,
       )
   }
 

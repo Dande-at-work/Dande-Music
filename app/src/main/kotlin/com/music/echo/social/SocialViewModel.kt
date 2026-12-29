@@ -70,6 +70,30 @@ constructor(
   private val _statusMessage = MutableStateFlow<String?>(null)
   val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+  private val _soulmatesOptedIn = MutableStateFlow(repository.isSoulmatesOptedIn())
+  val soulmatesOptedIn: StateFlow<Boolean> = _soulmatesOptedIn.asStateFlow()
+
+  private val _soulmatesPendingDeletion = MutableStateFlow(repository.isSoulmatesPendingDeletion())
+  val soulmatesPendingDeletion: StateFlow<Boolean> = _soulmatesPendingDeletion.asStateFlow()
+
+  private val _soulmatesResult = MutableStateFlow<SoulmatesResult?>(null)
+  val soulmatesResult: StateFlow<SoulmatesResult?> = _soulmatesResult.asStateFlow()
+
+  private val _soulmatesStatus = MutableStateFlow<String?>(null)
+  val soulmatesStatus: StateFlow<String?> = _soulmatesStatus.asStateFlow()
+
+  private val _soulmatesLoading = MutableStateFlow(false)
+  val soulmatesLoading: StateFlow<Boolean> = _soulmatesLoading.asStateFlow()
+
+  private val _myTasteSnapshot = MutableStateFlow<MusicTasteSnapshot?>(null)
+  val myTasteSnapshot: StateFlow<MusicTasteSnapshot?> = _myTasteSnapshot.asStateFlow()
+
+  private val _friendTasteSnapshot = MutableStateFlow<MusicTasteSnapshot?>(null)
+  val friendTasteSnapshot: StateFlow<MusicTasteSnapshot?> = _friendTasteSnapshot.asStateFlow()
+
+  private val _togetherTotals = MutableStateFlow<Map<String, FriendshipTogetherTotal>>(emptyMap())
+  val togetherTotals: StateFlow<Map<String, FriendshipTogetherTotal>> = _togetherTotals.asStateFlow()
+
   val totalBadgeCount: StateFlow<Int> =
     combine(_incomingRequests, _chats, _uid) { reqs, chatList, myUid ->
       val unread =
@@ -139,6 +163,13 @@ constructor(
                   }
                 }
               }
+            }
+          }
+        }
+        launch {
+          repository.observeFriendshipTogetherTotals().collect { result ->
+            if (result is TogetherTotalsLoadResult.Loaded) {
+              _togetherTotals.value = result.totalsByFriendUid
             }
           }
         }
@@ -376,6 +407,180 @@ constructor(
     if (_uid.value == null) return
     lastSyncedPresenceKey = null
     viewModelScope.launch { repository.markOffline() }
+  }
+
+  fun refreshSoulmates(friendUid: String, mySnapshot: MusicTasteSnapshot?) {
+    viewModelScope.launch {
+      _soulmatesLoading.value = true
+      runCatching {
+        val retryOutcome = repository.retrySoulmatesDeletionIfNeeded()
+        if (retryOutcome is OptOutOutcome.RemoteDeleted) {
+          _soulmatesPendingDeletion.value = false
+          _soulmatesStatus.value = "Your taste snapshot has been deleted."
+        } else if (retryOutcome is OptOutOutcome.LocalDisabledPendingDeletion) {
+          _soulmatesPendingDeletion.value = true
+          _soulmatesStatus.value = "Sharing paused locally — server deletion pending until you're back online."
+        }
+
+        if (!repository.isSoulmatesOptedIn() || repository.isSoulmatesPendingDeletion()) {
+          _soulmatesResult.value = null
+          _friendTasteSnapshot.value = null
+          return@runCatching
+        }
+
+        if (mySnapshot != null) {
+          _myTasteSnapshot.value = mySnapshot
+          when (val up = repository.uploadTasteSnapshotIfAllowed(mySnapshot)) {
+            is SnapshotUploadResult.MigrationMissing -> {
+              _soulmatesStatus.value = "Music Soulmates backend table is not applied yet."
+              _soulmatesResult.value = null
+              return@runCatching
+            }
+            is SnapshotUploadResult.Error -> {
+              _soulmatesStatus.value = "Could not sync taste summary right now."
+            }
+            else -> Unit
+          }
+        }
+
+        when (val loaded = repository.fetchFriendTasteSnapshot(friendUid)) {
+          is SnapshotLoadResult.Loaded -> {
+            _friendTasteSnapshot.value = loaded.snapshot
+            val mine = mySnapshot ?: _myTasteSnapshot.value
+            if (mine != null) {
+              _soulmatesResult.value = MusicSoulmatesCalculator.compute(mine, loaded.snapshot)
+              _soulmatesStatus.value = null
+            } else {
+              _soulmatesResult.value = null
+              _soulmatesStatus.value = "Play a few songs first to unlock your taste match."
+            }
+          }
+          is SnapshotLoadResult.NotShared -> {
+            _friendTasteSnapshot.value = null
+            _soulmatesResult.value = null
+            _soulmatesStatus.value = "Waiting for your friend to opt in to Music Soulmates."
+          }
+          is SnapshotLoadResult.MigrationMissing -> {
+            _friendTasteSnapshot.value = null
+            _soulmatesResult.value = null
+            _soulmatesStatus.value = "Music Soulmates backend table is not applied yet."
+          }
+          is SnapshotLoadResult.Error -> {
+            _friendTasteSnapshot.value = null
+            _soulmatesResult.value = null
+            _soulmatesStatus.value = "Taste match unavailable while offline."
+          }
+        }
+      }.onFailure {
+        _soulmatesResult.value = null
+        _soulmatesStatus.value = "Taste match unavailable right now."
+      }
+      _soulmatesLoading.value = false
+    }
+  }
+
+  fun setSoulmatesOptIn(
+    enabled: Boolean,
+    friendUid: String,
+    mySnapshot: MusicTasteSnapshot?,
+  ) {
+    viewModelScope.launch {
+      if (enabled) {
+        repository.optInSoulmates()
+        _soulmatesOptedIn.value = true
+        _soulmatesPendingDeletion.value = false
+        _soulmatesStatus.value = "Opted in — only a compact 30-day taste summary is shared."
+        refreshSoulmates(friendUid, mySnapshot)
+      } else {
+        // Immediately reflect local opt-out before waiting on network DELETE.
+        _soulmatesOptedIn.value = false
+        _soulmatesResult.value = null
+        _friendTasteSnapshot.value = null
+        val outcome = runCatching { repository.optOutSoulmates() }.getOrElse {
+          OptOutOutcome.LocalDisabledPendingDeletion(it.message ?: "Offline")
+        }
+        when (outcome) {
+          is OptOutOutcome.RemoteDeleted -> {
+            _soulmatesPendingDeletion.value = false
+            _soulmatesStatus.value = "Your taste snapshot has been deleted."
+          }
+          is OptOutOutcome.LocalDisabledPendingDeletion -> {
+            _soulmatesPendingDeletion.value = true
+            _soulmatesStatus.value = "Sharing paused locally — server deletion pending until you're back online."
+          }
+        }
+      }
+    }
+  }
+
+  fun retrySoulmatesDeletion() {
+    viewModelScope.launch {
+      val outcome = runCatching { repository.retrySoulmatesDeletionIfNeeded() }.getOrNull()
+      when (outcome) {
+        is OptOutOutcome.RemoteDeleted -> {
+          _soulmatesPendingDeletion.value = false
+          _soulmatesStatus.value = "Your taste snapshot has been deleted."
+        }
+        is OptOutOutcome.LocalDisabledPendingDeletion -> {
+          _soulmatesPendingDeletion.value = true
+          _soulmatesStatus.value = "Still offline — deletion will retry automatically."
+        }
+        null -> Unit
+      }
+    }
+  }
+
+  fun deleteSocialData(onDeleted: () -> Unit = {}) {
+    viewModelScope.launch {
+      _isLoading.value = true
+      repository
+        .deleteMySocialData()
+        .onSuccess {
+          userObserversJob?.cancel()
+          chatMessagesJob?.cancel()
+          _uid.value = null
+          _currentUser.value = null
+          _friends.value = emptyList()
+          _incomingRequests.value = emptyList()
+          _chats.value = emptyList()
+          _messages.value = emptyList()
+          _rawMusicStatuses.value = emptyMap()
+          _soulmatesOptedIn.value = false
+          _soulmatesPendingDeletion.value = false
+          _soulmatesResult.value = null
+          _friendTasteSnapshot.value = null
+          _myTasteSnapshot.value = null
+          _togetherTotals.value = emptyMap()
+          _needsOnboarding.value = true
+          _statusMessage.value = "Social data deleted from Dande Music."
+          onDeleted()
+        }
+        .onFailure {
+          _errorMessage.value = it.message ?: "Could not delete social data right now."
+        }
+      _isLoading.value = false
+    }
+  }
+
+  fun enqueueTogetherSegment(
+    segmentId: String,
+    friendUid: String,
+    roomCode: String,
+    endedAtEpochMs: Long,
+    durationMs: Long,
+  ) {
+    viewModelScope.launch {
+      runCatching {
+        repository.enqueueTogetherSegment(
+          segmentId = segmentId,
+          friendUid = friendUid,
+          roomCode = roomCode,
+          endedAtEpochMs = endedAtEpochMs,
+          durationMs = durationMs,
+        )
+        repository.flushPendingTogetherSegments()
+      }
+    }
   }
 
   fun clearError() {

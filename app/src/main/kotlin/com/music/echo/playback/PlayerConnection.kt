@@ -305,6 +305,10 @@ class PlayerConnection(
     if (!allowInternalSync && onGuestPlayQueue?.invoke(queue) == true) {
       return
     }
+    if (!allowInternalSync && shouldBlockPlaybackChanges?.invoke() == true) {
+      Timber.tag(TAG).d("playQueue blocked - Listen Together guest")
+      return
+    }
     if (!playerReadinessFlow.value) {
       Timber.tag(TAG).w("playQueue called before player ready; delegating to service")
     }
@@ -571,19 +575,21 @@ class PlayerConnection(
         lanSync.previousRemote()
         return
       }
+      val (prevAction, prevPos) =
+        echo.music.iad1tya.listentogether.ParticipantControlRouter.resolvePreviousCommand(
+          currentPositionMs = player.currentPosition,
+          hasPreviousMediaItem = player.hasPreviousMediaItem(),
+        )
+      if (
+        !allowInternalSync &&
+          onGuestPlaybackCommand?.invoke(prevAction, prevPos) == true
+      ) {
+        return
+      }
       // A Next still fading out happens first, so it can't run after this and undo it.
       service.settlePendingSkip()
 
-      if (player.currentPosition > 3000 || !player.hasPreviousMediaItem()) {
-        if (
-          !allowInternalSync &&
-            onGuestPlaybackCommand?.invoke(
-              echo.music.iad1tya.listentogether.PlaybackActions.SEEK,
-              0L,
-            ) == true
-        ) {
-          return
-        }
+      if (prevAction == echo.music.iad1tya.listentogether.PlaybackActions.SEEK) {
         player.seekTo(0)
         if (
           player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED
@@ -593,15 +599,6 @@ class PlayerConnection(
         player.playWhenReady = true
         onRestartSong?.invoke()
       } else {
-        if (
-          !allowInternalSync &&
-            onGuestPlaybackCommand?.invoke(
-              echo.music.iad1tya.listentogether.PlaybackActions.SKIP_PREV,
-              null,
-            ) == true
-        ) {
-          return
-        }
         fadeToPreviousItem()
         if (
           player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED
@@ -646,6 +643,15 @@ class PlayerConnection(
       }
       if (lanSync.isRemoteControlling.value) {
         lanSync.previousRemote()
+        return
+      }
+      if (
+        !allowInternalSync &&
+          onGuestPlaybackCommand?.invoke(
+            echo.music.iad1tya.listentogether.PlaybackActions.SKIP_PREV,
+            null,
+          ) == true
+      ) {
         return
       }
       service.settlePendingSkip()

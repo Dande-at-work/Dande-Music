@@ -341,7 +341,7 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
             ) {
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "Together Hours",
+                  text = "Together Hours (Device-Local)",
                   style = MaterialTheme.typography.titleSmall,
                   fontWeight = FontWeight.SemiBold,
                   color = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
@@ -349,13 +349,34 @@ fun ListenTogetherScreen(navController: NavController, showTopBar: Boolean = fal
                 Text(
                   text =
                     if (isHost) {
-                      "Host-local total on this device (does not sync across devices)"
+                      "Room counter on this device · synced per-friend totals appear on Friends & Chat"
                     } else {
-                      "Tracked locally on the room host's device"
+                      "Synced per-friend totals appear on Friends & Chat"
                     },
                   style = MaterialTheme.typography.labelSmall,
                   color = if (isNothing) nothingTokens.textSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val peerBreakdown =
+                  connectedUsers
+                    .filter { it.userId != currentUserIdValue }
+                    .mapNotNull { u ->
+                      val key = u.username.trim().lowercase()
+                      val ms = togetherHours.peerTotalsMs[key]
+                      if (ms != null && ms > 0L) {
+                        "${u.username}: ${echo.music.iad1tya.listentogether.TogetherSessionAccumulator.formatDuration(ms)}"
+                      } else {
+                        null
+                      }
+                    }
+                if (isHost && peerBreakdown.isNotEmpty()) {
+                  Spacer(Modifier.height(2.dp))
+                  Text(
+                    text = peerBreakdown.joinToString(" · "),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isNothing) nothingTokens.textPrimary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                  )
+                }
               }
               Spacer(Modifier.width(12.dp))
               Column(horizontalAlignment = Alignment.End) {

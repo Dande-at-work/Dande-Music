@@ -290,6 +290,125 @@ constructor(
     prefer: String? = null,
   ): Pair<Int, String> = executeRest(method, pathWithQuery, bodyJson, prefer)
 
+  private val soulmatesRepo: MusicSoulmatesRepository by lazy {
+    MusicSoulmatesRepository(
+      prefs = SharedPreferencesSoulmatesPrefsStore(context),
+      transport =
+        object : TasteSnapshotTransport {
+          override fun currentUserId(): String? = currentUid
+
+          override fun executeRest(
+            method: String,
+            pathWithQuery: String,
+            bodyJson: String?,
+            prefer: String?,
+          ): Pair<Int, String> = this@SocialRepository.executeRest(method, pathWithQuery, bodyJson, prefer)
+        },
+    )
+  }
+
+  fun isSoulmatesOptedIn(): Boolean = soulmatesRepo.isOptedIn
+
+  fun isSoulmatesPendingDeletion(): Boolean = soulmatesRepo.isPendingRemoteDeletion
+
+  suspend fun optInSoulmates(): Unit =
+    withContext(Dispatchers.IO) { soulmatesRepo.optInLocalOnly() }
+
+  suspend fun optOutSoulmates(): OptOutOutcome =
+    withContext(Dispatchers.IO) { soulmatesRepo.optOutAndDeleteRemote() }
+
+  suspend fun retrySoulmatesDeletionIfNeeded(): OptOutOutcome? =
+    withContext(Dispatchers.IO) { soulmatesRepo.retryPendingDeletionIfNeeded() }
+
+  suspend fun fetchFriendTasteSnapshot(friendUid: String): SnapshotLoadResult =
+    withContext(Dispatchers.IO) { soulmatesRepo.fetchFriendSnapshot(friendUid) }
+
+  suspend fun uploadTasteSnapshotIfAllowed(snapshot: MusicTasteSnapshot): SnapshotUploadResult =
+    withContext(Dispatchers.IO) { soulmatesRepo.uploadSnapshotIfAllowed(snapshot) }
+
+  /**
+   * Deletes the authenticated user's social data from Supabase (`profiles` cascade removes
+   * `friendships`, `direct_messages`, `music_statuses`, and `friend_taste_snapshots`), disconnects
+   * Realtime, and clears local auth session tokens.
+   *
+   * Note: Deleting the underlying `auth.users` row requires a server-side `delete_own_account`
+   * RPC / Edge Function because `service_role` credentials must never be embedded in Android.
+   */
+  suspend fun deleteMySocialData(): Result<Unit> =
+    withContext(Dispatchers.IO) {
+      val uid = currentUid ?: return@withContext Result.failure(IllegalStateException("Not signed in"))
+      try {
+        // Best-effort fail-safe opt-out & cleanup of optional Phase 2/3 tables (may return 404 if unapplied).
+        runCatching { soulmatesRepo.optOutAndDeleteRemote() }
+        runCatching { executeRest("DELETE", "music_statuses?user_id=eq.${enc(uid)}") }
+
+        // Delete owner's profile row (ON DELETE CASCADE removes friendships & direct_messages).
+        val (code, body) = executeRest("DELETE", "profiles?id=eq.${enc(uid)}")
+        if (code !in 200..299 && code != 404) {
+          return@withContext Result.failure(
+            IllegalStateException("Could not delete profile (HTTP $code): ${body.take(120)}"),
+          )
+        }
+        disconnectRealtime()
+        clearSession()
+        Result.success(Unit)
+      } catch (t: Throwable) {
+        Result.failure(IllegalStateException(t.message ?: "Failed to delete social data", t))
+      }
+    }
+
+  // ---------------- Friendship Together Hours (public.friendship_together_hours) ----------------
+
+  private val friendshipTogetherRepo: FriendshipTogetherHoursRepository by lazy {
+    FriendshipTogetherHoursRepository(
+      outbox = SharedPreferencesTogetherSegmentOutboxStore(context),
+      transport =
+        object : TogetherHoursRpcTransport {
+          override fun currentUserId(): String? = currentUid
+
+          override fun executeRest(
+            method: String,
+            pathWithQuery: String,
+            bodyJson: String?,
+            prefer: String?,
+          ): Pair<Int, String> = this@SocialRepository.executeRest(method, pathWithQuery, bodyJson, prefer)
+        },
+    )
+  }
+
+  fun enqueueTogetherSegment(
+    segmentId: String,
+    friendUid: String,
+    roomCode: String,
+    endedAtEpochMs: Long,
+    durationMs: Long,
+  ) {
+    friendshipTogetherRepo.enqueueDuration(
+      friendUid = friendUid,
+      roomCode = roomCode,
+      endedAtEpochMs = endedAtEpochMs,
+      durationMs = durationMs,
+      explicitSegmentId = segmentId,
+    )
+    _realtimeRefresh.tryEmit("friendship_together_hours")
+  }
+
+  suspend fun flushPendingTogetherSegments(): Int =
+    withContext(Dispatchers.IO) {
+      val acked = friendshipTogetherRepo.flushPendingSegments()
+      if (acked > 0) _realtimeRefresh.tryEmit("friendship_together_hours")
+      acked
+    }
+
+  suspend fun fetchFriendshipTogetherTotals(): TogetherTotalsLoadResult =
+    withContext(Dispatchers.IO) {
+      friendshipTogetherRepo.flushPendingSegments()
+      friendshipTogetherRepo.fetchAllFriendTotals()
+    }
+
+  fun observeFriendshipTogetherTotals(): Flow<TogetherTotalsLoadResult> =
+    observeTableFlow("friendship_together_hours", "friendships") { fetchFriendshipTogetherTotals() }
+
   // ---------------- Profiles ----------------
 
   suspend fun getUser(uid: String): SocialUser? =
@@ -915,6 +1034,7 @@ constructor(
               joinPostgresChannel(webSocket, "friendships")
               // Never subscribe to DELETE events on music_statuses (RLS does not filter DELETE).
               joinPostgresChannel(webSocket, "music_statuses", listOf("INSERT", "UPDATE"))
+              joinPostgresChannel(webSocket, "friendship_together_hours", listOf("INSERT", "UPDATE"))
               startHeartbeat(webSocket)
             }
 

@@ -94,7 +94,20 @@ fun FriendsAndChatsScreen(
   val isLoading by viewModel.isLoading.collectAsState()
   val friends by viewModel.friends.collectAsState()
   val musicStatuses by viewModel.musicStatuses.collectAsState()
+  val togetherTotals by viewModel.togetherTotals.collectAsState()
   val musicStatusesUnavailable by viewModel.musicStatusesUnavailable.collectAsState()
+
+  LaunchedEffect(listenTogetherManager, viewModel) {
+    listenTogetherManager?.onFriendshipSegmentCommitted = { segId, fUid, room, endedAt, durationMs ->
+      viewModel.enqueueTogetherSegment(
+        segmentId = segId,
+        friendUid = fUid,
+        roomCode = room,
+        endedAtEpochMs = endedAt,
+        durationMs = durationMs,
+      )
+    }
+  }
   val incomingRequests by viewModel.incomingRequests.collectAsState()
   val chats by viewModel.chats.collectAsState()
   val searchResults by viewModel.searchResults.collectAsState()
@@ -136,6 +149,11 @@ fun FriendsAndChatsScreen(
       onDismiss = { showEditProfileDialog = false },
       onSave = { newHandle, newName ->
         viewModel.updateProfile(newHandle, newName) {
+          showEditProfileDialog = false
+        }
+      },
+      onDeleteSocialData = {
+        viewModel.deleteSocialData {
           showEditProfileDialog = false
         }
       },
@@ -432,6 +450,7 @@ fun FriendsAndChatsScreen(
                     FriendRow(
                       friend = friend,
                       musicStatus = musicStatuses[friend.friendUid],
+                      togetherTotal = togetherTotals[friend.friendUid],
                       cardColor = cardColor,
                       cardBorder = cardBorder,
                       accentColor = accentColor,
@@ -451,6 +470,7 @@ fun FriendsAndChatsScreen(
                       onJoinRoom = { roomCode ->
                         val myName = currentUser?.displayName?.ifBlank { currentUser?.handle } ?: "Listener"
                         listenTogetherManager?.connect()
+                        listenTogetherManager?.bindFriendToRoom(roomCode, friend.friendUid)
                         listenTogetherManager?.joinRoom(roomCode, myName)
                         navController.navigate("listen_together_from_topbar")
                       },
@@ -470,6 +490,7 @@ fun FriendsAndChatsScreen(
                     FriendRow(
                       friend = friend,
                       musicStatus = musicStatuses[friend.friendUid],
+                      togetherTotal = togetherTotals[friend.friendUid],
                       cardColor = cardColor,
                       cardBorder = cardBorder,
                       accentColor = accentColor,
@@ -489,6 +510,7 @@ fun FriendsAndChatsScreen(
                       onJoinRoom = { roomCode ->
                         val myName = currentUser?.displayName?.ifBlank { currentUser?.handle } ?: "Listener"
                         listenTogetherManager?.connect()
+                        listenTogetherManager?.bindFriendToRoom(roomCode, friend.friendUid)
                         listenTogetherManager?.joinRoom(roomCode, myName)
                         navController.navigate("listen_together_from_topbar")
                       },
@@ -671,9 +693,11 @@ private fun EditProfileDialog(
   isLoading: Boolean,
   onDismiss: () -> Unit,
   onSave: (String, String) -> Unit,
+  onDeleteSocialData: () -> Unit,
 ) {
   var handle by remember { mutableStateOf(currentHandle) }
   var displayName by remember { mutableStateOf(currentDisplayName) }
+  var confirmDelete by remember { mutableStateOf(false) }
 
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -694,6 +718,44 @@ private fun EditProfileDialog(
           singleLine = true,
           modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(4.dp))
+        if (!confirmDelete) {
+          TextButton(
+            onClick = { confirmDelete = true },
+            enabled = !isLoading,
+          ) {
+            Text(
+              "Delete Social Data",
+              color = MaterialTheme.colorScheme.error,
+            )
+          }
+        } else {
+          Surface(
+            color = MaterialTheme.colorScheme.errorContainer,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Text(
+                "Removes your profile, friends, direct messages, music status, and taste snapshot from Dande Music servers. Local downloads and playlists are kept.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { confirmDelete = false }) {
+                  Text("Keep")
+                }
+                Button(
+                  onClick = onDeleteSocialData,
+                  enabled = !isLoading,
+                  colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) {
+                  Text("Confirm Delete")
+                }
+              }
+            }
+          }
+        }
       }
     },
     confirmButton = {
@@ -782,6 +844,7 @@ private fun FriendRequestRow(
 private fun FriendRow(
   friend: FriendEntry,
   musicStatus: echo.music.iad1tya.social.MusicStatus? = null,
+  togetherTotal: echo.music.iad1tya.social.FriendshipTogetherTotal? = null,
   cardColor: Color,
   cardBorder: BorderStroke?,
   accentColor: Color,
@@ -881,6 +944,21 @@ private fun FriendRow(
           if (musicStatus != null && !musicStatus.isExpired()) {
             Spacer(Modifier.height(4.dp))
             MusicStatusChip(status = musicStatus)
+          }
+          if (togetherTotal != null && togetherTotal.displayTotalMs > 0L) {
+            Spacer(Modifier.height(2.dp))
+            val suffix = if (togetherTotal.pendingLocalMs > 0L) " (sync pending)" else ""
+            Text(
+              text =
+                "Together: ${
+                  echo.music.iad1tya.listentogether.TogetherSessionAccumulator.formatDuration(
+                    togetherTotal.displayTotalMs,
+                  )
+                }$suffix",
+              style = MaterialTheme.typography.labelSmall,
+              color = accentColor,
+              maxLines = 1,
+            )
           }
         }
         if (isListening) {

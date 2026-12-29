@@ -37,10 +37,10 @@ class MessageCodec(
   }
 
   fun encode(msgType: String, payload: Any?): ByteArray {
-    return if (format == MessageFormat.PROTOBUF) {
+    return if (format == MessageFormat.PROTOBUF && msgType != MessageTypes.CHAT) {
       encodeProtobuf(msgType, payload)
     } else {
-      encodeJson(msgType, payload)
+      encodeJson(msgType, payload, allowCompression = msgType != MessageTypes.CHAT)
     }
   }
 
@@ -54,7 +54,11 @@ class MessageCodec(
     }
   }
 
-  private fun encodeJson(msgType: String, payload: Any?): ByteArray {
+  private fun encodeJson(
+    msgType: String,
+    payload: Any?,
+    allowCompression: Boolean = true,
+  ): ByteArray {
     val msg =
       Message(
         type = msgType,
@@ -64,7 +68,7 @@ class MessageCodec(
 
     var data = json.encodeToString(msg).toByteArray()
 
-    if (compressionEnabled && data.size > COMPRESSION_THRESHOLD) {
+    if (allowCompression && compressionEnabled && data.size > COMPRESSION_THRESHOLD) {
       val compressed = compressData(data)
       if (compressed.size < data.size) {
         data = compressed
