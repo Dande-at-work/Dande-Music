@@ -96,6 +96,7 @@ fun FriendsAndChatsScreen(
   val musicStatuses by viewModel.musicStatuses.collectAsState()
   val togetherTotals by viewModel.togetherTotals.collectAsState()
   val musicStatusesUnavailable by viewModel.musicStatusesUnavailable.collectAsState()
+  val listenTogetherManager = LocalListenTogetherManager.current
 
   LaunchedEffect(listenTogetherManager, viewModel) {
     listenTogetherManager?.onFriendshipSegmentCommitted = { segId, fUid, room, endedAt, durationMs ->
