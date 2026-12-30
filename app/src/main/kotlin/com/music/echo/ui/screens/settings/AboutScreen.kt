@@ -191,6 +191,43 @@ fun AboutScreen(
             )
         )
       }
+
+      item {
+        Material3SettingsGroup(
+          title = "Privacy & Data",
+          items =
+            listOf(
+              Material3SettingsItem(
+                icon = painterResource(R.drawable.info),
+                title = { Text("Privacy Policy") },
+                description = { Text("Not configured yet — policy URL required before public store release") },
+                onClick = {
+                  Toast.makeText(
+                    context,
+                    "Privacy Policy URL has not been configured yet.",
+                    Toast.LENGTH_SHORT,
+                  ).show()
+                },
+              ),
+              Material3SettingsItem(
+                icon = painterResource(R.drawable.link),
+                title = { Text("Support Contact") },
+                description = { Text("Use GitHub or Discord above (official support email pending)") },
+                onClick = { uriHandler.openUri("https://github.com/Dande-at-work/Dande-Music/issues") },
+              ),
+              Material3SettingsItem(
+                icon = painterResource(R.drawable.lock),
+                title = { Text("Account & Social Data") },
+                description = {
+                  Text(
+                    "Delete your social data (profile, friendships, DMs, statuses, taste snapshots & room bindings) in Friends & Chats → Edit Profile. Full auth-account deletion requires a server-side delete_own_account RPC.",
+                  )
+                },
+                onClick = { navController.navigate("social/friends") },
+              ),
+            ),
+        )
+      }
     }
   }
 }

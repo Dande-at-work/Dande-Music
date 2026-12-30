@@ -286,37 +286,54 @@ fun DirectChatScreen(
     Column(
       modifier = Modifier.fillMaxSize().padding(padding).background(bgColor),
     ) {
-      if (friendTogether != null && friendTogether.displayTotalMs > 0L) {
-        Surface(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-          shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 12.dp),
-          color = surface1,
-          border = border,
+      Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(if (isNothing) nothingTokens.cardRadius else 12.dp),
+        color = surface1,
+        border = border,
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-          Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
+          Column(modifier = Modifier.weight(1f)) {
             Text(
               text =
-                if (friendTogether.pendingLocalMs > 0L) {
-                  "Together Hours (sync pending)"
-                } else {
-                  "Together Hours"
+                when {
+                  friendTogether != null && friendTogether.pendingLocalMs > 0L ->
+                    "Together Hours (sync pending)"
+                  else -> "Together Hours"
                 },
               style = MaterialTheme.typography.labelMedium,
               color = textSecondary,
             )
-            Text(
-              text = echo.music.iad1tya.listentogether.TogetherSessionAccumulator.formatDuration(
-                friendTogether.displayTotalMs,
-              ),
-              style = MaterialTheme.typography.labelLarge,
-              fontWeight = FontWeight.Bold,
-              color = accentColor,
-            )
+            if (friendTogether == null || friendTogether.displayTotalMs <= 0L) {
+              Text(
+                text = "Listen in a room together to track shared hours",
+                style = MaterialTheme.typography.labelSmall,
+                color = textSecondary.copy(alpha = 0.78f),
+              )
+            }
           }
+          Text(
+            text =
+              if (friendTogether != null && friendTogether.displayTotalMs > 0L) {
+                echo.music.iad1tya.listentogether.TogetherSessionAccumulator.formatDuration(
+                  friendTogether.displayTotalMs,
+                )
+              } else {
+                "0m"
+              },
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color =
+              if (friendTogether != null && friendTogether.displayTotalMs > 0L) {
+                accentColor
+              } else {
+                textSecondary
+              },
+          )
         }
       }
       MusicSoulmatesCard(
@@ -365,12 +382,25 @@ fun DirectChatScreen(
         modifier = Modifier.weight(1f).fillMaxWidth(),
       ) {
       if (messages.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-          Text(
-            text = "Say hi or share a song!",
-            style = MaterialTheme.typography.bodyMedium,
-            color = textSecondary,
-          )
+        Box(
+          modifier = Modifier.fillMaxSize().padding(24.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+              text = "Say hi or share a song",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = textPrimary,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+              text = "Tap the note icon in the top bar while a track is playing to drop a timestamped Song Note.",
+              style = MaterialTheme.typography.bodySmall,
+              color = textSecondary,
+              textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+          }
         }
       } else {
         LazyColumn(

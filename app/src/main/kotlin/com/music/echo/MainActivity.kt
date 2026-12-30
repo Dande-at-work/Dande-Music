@@ -1194,11 +1194,46 @@ class MainActivity : ComponentActivity() {
           playerConnection?.mediaMetadata?.collectAsState() ?: remember { mutableStateOf(null) }
         val socialViewModel: echo.music.iad1tya.social.SocialViewModel =
           androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
+        val authGateState by socialViewModel.authGateState.collectAsState()
+        val isAuthLoading by socialViewModel.isLoading.collectAsState()
+        val authErrorMessage by socialViewModel.errorMessage.collectAsState()
+        val authInfoMessage by socialViewModel.authInfoMessage.collectAsState()
+        val isReplayingTutorial by socialViewModel.isReplayingTutorial.collectAsState()
         val hasActiveListeningFriend by socialViewModel.hasActiveListeningFriend.collectAsState()
         val isPlayerPlaying by
           playerConnection?.isPlaying?.collectAsState() ?: remember { mutableStateOf(false) }
         val listenRoomState by
           listenTogetherManager?.roomState?.collectAsState() ?: remember { mutableStateOf(null) }
+
+        LaunchedEffect(listenTogetherManager, socialViewModel) {
+          listenTogetherManager?.onRoomJoined = { roomCode ->
+            socialViewModel.handleRoomJoined(roomCode) { normalizedRoom, friendUids ->
+              friendUids.forEach { fUid ->
+                listenTogetherManager.bindFriendToRoom(normalizedRoom, fUid)
+              }
+            }
+          }
+          listenTogetherManager?.onRoomMembersUpdated = { roomCode ->
+            socialViewModel.handleRoomMembersUpdated(roomCode) { normalizedRoom, friendUids ->
+              friendUids.forEach { fUid ->
+                listenTogetherManager.bindFriendToRoom(normalizedRoom, fUid)
+              }
+            }
+          }
+          listenTogetherManager?.onRoomLeft = { roomCode ->
+            socialViewModel.handleRoomLeft(roomCode)
+          }
+          listenTogetherManager?.onFriendshipSegmentCommitted =
+            { segId, fUid, room, endedAt, durationMs ->
+              socialViewModel.enqueueTogetherSegment(
+                segmentId = segId,
+                friendUid = fUid,
+                roomCode = room,
+                endedAtEpochMs = endedAt,
+                durationMs = durationMs,
+              )
+            }
+        }
 
         LaunchedEffect(mediaMetadata, isPlayerPlaying, listenRoomState?.roomCode) {
           val meta = mediaMetadata
@@ -1541,7 +1576,62 @@ class MainActivity : ComponentActivity() {
           LocalSyncUtils provides syncUtils,
           LocalListenTogetherManager provides listenTogetherManager,
           LocalExpandPlayer provides expandPlayer,
+          LocalDandeAccountActions provides
+            DandeAccountActions(
+              onReplayTutorial = { socialViewModel.replayOnboardingTutorial() },
+              onSignOut = { socialViewModel.signOut() },
+            ),
         ) {
+          when (authGateState) {
+            echo.music.iad1tya.social.AuthGateState.Checking -> {
+              Box(
+                modifier =
+                  Modifier.fillMaxSize()
+                    .background(
+                      if (isNothingTheme) nothingTokens.canvas
+                      else MaterialTheme.colorScheme.background,
+                    ),
+                contentAlignment = Alignment.Center,
+              ) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement =
+                    androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                ) {
+                  Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(NothingRed))
+                  Text(
+                    text = "DANDE MUSIC",
+                    fontFamily = echo.music.iad1tya.ui.theme.NothingFonts.DotMatrix,
+                    fontSize = 18.sp,
+                    letterSpacing = 1.8.sp,
+                    color =
+                      if (isNothingTheme) nothingTokens.textPrimary
+                      else MaterialTheme.colorScheme.onBackground,
+                  )
+                }
+              }
+            }
+            echo.music.iad1tya.social.AuthGateState.Unauthenticated -> {
+              echo.music.iad1tya.ui.screens.auth.DandeAuthScreen(
+                isLoading = isAuthLoading,
+                isGoogleConfigured = socialViewModel.isGoogleSignInConfigured,
+                errorMessage = authErrorMessage,
+                infoMessage = authInfoMessage,
+                onGoogleIdToken = { idToken -> socialViewModel.signInWithGoogle(idToken) },
+                onGoogleError = { msg -> socialViewModel.reportAuthError(msg) },
+                onEmailSignIn = { email, pwd -> socialViewModel.signInWithEmail(email, pwd) },
+                onEmailSignUp = { email, pwd -> socialViewModel.signUpWithEmail(email, pwd) },
+                onForgotPassword = { email -> socialViewModel.sendPasswordResetEmail(email) },
+                onClearMessages = { socialViewModel.clearAuthMessages() },
+              )
+            }
+            echo.music.iad1tya.social.AuthGateState.Onboarding -> {
+              echo.music.iad1tya.ui.screens.onboarding.DandeOnboardingScreen(
+                isReplay = isReplayingTutorial,
+                onComplete = { socialViewModel.completeOnboardingTutorial() },
+              )
+            }
+            echo.music.iad1tya.social.AuthGateState.Ready -> {
           Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
@@ -2424,6 +2514,8 @@ class MainActivity : ComponentActivity() {
                 },
             )
           }
+            }
+          }
         }
       }
     }
@@ -2648,3 +2740,10 @@ val LocalListenTogetherManager =
   staticCompositionLocalOf<echo.music.iad1tya.listentogether.ListenTogetherManager?> { null }
 val LocalIsPlayerExpanded = compositionLocalOf { false }
 val LocalExpandPlayer = staticCompositionLocalOf<() -> Unit> { {} }
+
+data class DandeAccountActions(
+  val onReplayTutorial: () -> Unit = {},
+  val onSignOut: () -> Unit = {},
+)
+
+val LocalDandeAccountActions = staticCompositionLocalOf { DandeAccountActions() }

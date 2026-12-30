@@ -89,6 +89,8 @@ fun FriendsAndChatsScreen(
 ) {
   val context = LocalContext.current
   val uid by viewModel.uid.collectAsState()
+  val firebaseUser by viewModel.firebaseUser.collectAsState()
+  val backendAuthStatus by viewModel.backendAuthStatus.collectAsState()
   val currentUser by viewModel.currentUser.collectAsState()
   val needsOnboarding by viewModel.needsOnboarding.collectAsState()
   val isLoading by viewModel.isLoading.collectAsState()
@@ -97,6 +99,14 @@ fun FriendsAndChatsScreen(
   val togetherTotals by viewModel.togetherTotals.collectAsState()
   val musicStatusesUnavailable by viewModel.musicStatusesUnavailable.collectAsState()
   val listenTogetherManager = LocalListenTogetherManager.current
+
+  LaunchedEffect(firebaseUser?.uid, backendAuthStatus) {
+    if (firebaseUser != null &&
+      backendAuthStatus != echo.music.iad1tya.social.SocialBackendAuthStatus.ConnectedFirebaseJwt
+    ) {
+      viewModel.retryBackendSync()
+    }
+  }
 
   LaunchedEffect(listenTogetherManager, viewModel) {
     listenTogetherManager?.onFriendshipSegmentCommitted = { segId, fUid, room, endedAt, durationMs ->
@@ -240,20 +250,33 @@ fun FriendsAndChatsScreen(
                 modifier = Modifier.size(48.dp),
               )
               Text(
-                text = "Connect with Friends",
+                text =
+                  when (backendAuthStatus) {
+                    echo.music.iad1tya.social.SocialBackendAuthStatus.FirebaseJwtMissingRoleClaim,
+                    echo.music.iad1tya.social.SocialBackendAuthStatus.FirebaseJwtPendingThirdPartyConfig ->
+                      "Social sync pending setup"
+                    else -> "Sign in required"
+                  },
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
                 color = textPrimary,
               )
               Text(
-                text = "See what your friends are listening to, chat 1-on-1, and send Listen Together room invites.",
+                text =
+                  when (backendAuthStatus) {
+                    echo.music.iad1tya.social.SocialBackendAuthStatus.FirebaseJwtMissingRoleClaim ->
+                      "Signed in as ${firebaseUser?.email ?: "Firebase user"}. Supabase requires the custom claim role=\"authenticated\" on your Firebase token before social features can sync."
+                    echo.music.iad1tya.social.SocialBackendAuthStatus.FirebaseJwtPendingThirdPartyConfig ->
+                      "Signed in as ${firebaseUser?.email ?: "Firebase user"}. Enable Firebase Third-Party Auth on Supabase and apply the staged identity mapping migration to unlock Friends & Chats."
+                    else ->
+                      "Sign in with your Dande Music account to see live listening status, chat 1-on-1, and send Listen Together room invites."
+                  },
                 style = MaterialTheme.typography.bodyMedium,
                 color = textSecondary,
               )
               Spacer(Modifier.height(4.dp))
               Button(
-                onClick = { viewModel.signInAnonymously() },
-                enabled = !isLoading,
+                onClick = { navController.navigateUp() },
                 shape = RoundedCornerShape(999.dp),
                 colors =
                   ButtonDefaults.buttonColors(
@@ -330,37 +353,55 @@ fun FriendsAndChatsScreen(
                   shape = RoundedCornerShape(18.dp),
                   modifier = Modifier.fillMaxWidth().clickable { showStatusPicker = true },
                 ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                  ) {
-                    if (myStatus != null) {
-                      MusicStatusChip(
-                        status = myStatus,
-                        showExpiry = true,
-                        onClick = { showStatusPicker = true },
-                        modifier = Modifier.weight(1f, fill = false),
-                      )
-                      Spacer(Modifier.width(8.dp))
+                  Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth(),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                      if (myStatus != null) {
+                        MusicStatusChip(
+                          status = myStatus,
+                          showExpiry = true,
+                          onClick = { showStatusPicker = true },
+                          modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                          text = if (myStatus.isExpired()) "Expired" else "Edit",
+                          style = MaterialTheme.typography.labelMedium,
+                          color = accentColor,
+                          fontWeight = FontWeight.SemiBold,
+                        )
+                      } else {
+                        Column(modifier = Modifier.weight(1f)) {
+                          Text(
+                            text = "Music Status",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textPrimary,
+                          )
+                          Text(
+                            text = "Share a 24-hour note — visible only to accepted friends",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = textSecondary,
+                          )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                          text = "Add",
+                          style = MaterialTheme.typography.labelMedium,
+                          color = accentColor,
+                          fontWeight = FontWeight.SemiBold,
+                        )
+                      }
+                    }
+                    if (!musicStatusesUnavailable.isNullOrBlank()) {
+                      Spacer(Modifier.height(6.dp))
                       Text(
-                        text = if (myStatus.isExpired()) "Expired" else "Edit",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = musicStatusesUnavailable!!,
+                        style = MaterialTheme.typography.labelSmall,
                         color = accentColor,
-                        fontWeight = FontWeight.SemiBold,
-                      )
-                    } else {
-                      Text(
-                        text = "Set a Music Status…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = textSecondary,
-                        modifier = Modifier.weight(1f),
-                      )
-                      Text(
-                        text = "Add",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = accentColor,
-                        fontWeight = FontWeight.SemiBold,
                       )
                     }
                   }
@@ -430,12 +471,36 @@ fun FriendsAndChatsScreen(
                 friends.filterNot { it.isActivelyListening || it.isActuallyOnline || !it.roomCode.isNullOrBlank() }
 
               if (friends.isEmpty()) {
-                item {
-                  Text(
-                    text = "No friends yet. Search by @handle or Friend Code above to add someone.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = textSecondary,
-                  )
+                item(key = "friends_empty_guide") {
+                  Surface(
+                    color = cardColor,
+                    border = cardBorder,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                  ) {
+                    Column(
+                      modifier = Modifier.padding(18.dp),
+                      verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      Text(
+                        text = "No friends added yet",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textPrimary,
+                      )
+                      Text(
+                        text = "Search by @handle or Friend Code above, or tap your handle in the top bar to copy and share your code.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = textSecondary,
+                      )
+                      Spacer(Modifier.height(2.dp))
+                      Text(
+                        text = "With friends you unlock:\n• Live listening status & 24h Music Statuses\n• Timestamped Song Notes & 1-on-1 chat\n• Music Soulmates & local Shared Blends\n• Together Hours synced across Listen Together rooms",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = textSecondary,
+                      )
+                    }
+                  }
                 }
               } else {
                 if (activeFriends.isNotEmpty()) {

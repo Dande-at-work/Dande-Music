@@ -1,0 +1,19 @@
+{
+  "name": "dande-music-firebase-functions",
+  "description": "Firebase Auth custom claims (role: authenticated) for Supabase Third-Party Auth integration",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test claims.test.js",
+    "backfill:dry-run": "node backfill_role_claim.js --dry-run",
+    "backfill": "node backfill_role_claim.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^5.1.1"
+  }
+}

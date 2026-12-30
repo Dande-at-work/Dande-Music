@@ -58,6 +58,7 @@ class SocialRepository
 @Inject
 constructor(
   @ApplicationContext private val context: Context,
+  private val firebaseAuthManager: FirebaseAuthManager,
 ) {
   companion object {
     private const val TAG = "SupabaseSocial"
@@ -65,6 +66,8 @@ constructor(
     private const val KEY_ACCESS_TOKEN = "access_token"
     private const val KEY_REFRESH_TOKEN = "refresh_token"
     private const val KEY_USER_ID = "user_id"
+    private const val KEY_MAPPED_FIREBASE_PROFILE_ID = "mapped_firebase_profile_id"
+    private const val KEY_MAPPED_FIREBASE_UID = "mapped_firebase_uid"
     private const val PREFIX_ROOM_INVITE = "__DANDE_INVITE__:"
     private const val PREFIX_TRACK_SHARE = "__DANDE_TRACK__:"
     private const val HEARTBEAT_INTERVAL_MS = 25_000L
@@ -94,9 +97,25 @@ constructor(
   @Volatile private var accessToken: String? = prefs.getString(KEY_ACCESS_TOKEN, null)
   @Volatile private var refreshToken: String? = prefs.getString(KEY_REFRESH_TOKEN, null)
   @Volatile private var userId: String? = prefs.getString(KEY_USER_ID, null)
+  @Volatile private var mappedFirebaseProfileId: String? =
+    prefs.getString(KEY_MAPPED_FIREBASE_PROFILE_ID, null)
+  @Volatile private var mappedFirebaseUid: String? =
+    prefs.getString(KEY_MAPPED_FIREBASE_UID, null)
+  @Volatile private var activeFirebaseJwt: String? = null
+  @Volatile private var backendAuthStatus: SocialBackendAuthStatus =
+    SocialBackendAuthStatus.Unauthenticated
 
   val currentUid: String?
-    get() = userId?.takeIf { it.isNotBlank() }
+    get() =
+      FirebaseAuthLogic.resolveEffectiveProfileId(
+        activeFirebaseUid = firebaseAuthManager.firebaseUid,
+        cachedFirebaseUid = mappedFirebaseUid,
+        cachedMappedProfileUuid = mappedFirebaseProfileId,
+        legacySupabaseUserId = userId,
+      )
+
+  val currentBackendAuthStatus: SocialBackendAuthStatus
+    get() = backendAuthStatus
 
   private val _incomingMessages =
     MutableSharedFlow<IncomingDirectMessage>(
@@ -142,11 +161,301 @@ constructor(
     accessToken = null
     refreshToken = null
     userId = null
+    mappedFirebaseProfileId = null
+    mappedFirebaseUid = null
+    activeFirebaseJwt = null
+    backendAuthStatus = SocialBackendAuthStatus.Unauthenticated
     profileCache.clear()
     prefs.edit().clear().apply()
   }
 
+  private fun saveMappedFirebaseProfileId(firebaseUid: String, profileUuid: String) {
+    mappedFirebaseUid = firebaseUid
+    mappedFirebaseProfileId = profileUuid
+    prefs
+      .edit()
+      .putString(KEY_MAPPED_FIREBASE_UID, firebaseUid)
+      .putString(KEY_MAPPED_FIREBASE_PROFILE_ID, profileUuid)
+      .apply()
+  }
+
+  private fun clearMappedFirebaseProfileIfDifferent(activeFirebaseUid: String) {
+    if (mappedFirebaseUid != null && mappedFirebaseUid != activeFirebaseUid) {
+      mappedFirebaseUid = null
+      mappedFirebaseProfileId = null
+      profileCache.clear()
+      prefs
+        .edit()
+        .remove(KEY_MAPPED_FIREBASE_UID)
+        .remove(KEY_MAPPED_FIREBASE_PROFILE_ID)
+        .apply()
+    }
+  }
+
+  /**
+   * Synchronizes an active Firebase Auth user with Supabase Third-Party Auth.
+   *
+   * SECURITY INVARIANT: Never sends a client-supplied Firebase UID as an authorization claim.
+   * Forwards only the signed Firebase ID token (`Authorization: Bearer <jwt>`). Supabase verifies
+   * the token, checks `role == "authenticated"`, and resolves/creates the UUID via
+   * `public.resolve_or_create_firebase_profile()`.
+   */
+  suspend fun syncFirebaseSessionWithSupabase(): SocialBackendAuthStatus =
+    withContext(Dispatchers.IO) {
+      val fbUser = firebaseAuthManager.currentUserSummary()
+      if (fbUser == null) {
+        activeFirebaseJwt = null
+        backendAuthStatus =
+          if (hasPersistedSession()) SocialBackendAuthStatus.ConnectedLegacySupabase
+          else SocialBackendAuthStatus.Unauthenticated
+        return@withContext backendAuthStatus
+      }
+      clearMappedFirebaseProfileIfDifferent(fbUser.uid)
+
+      var jwt = firebaseAuthManager.getIdToken(forceRefresh = false)
+      if (jwt.isNullOrBlank()) {
+        // Offline returning Firebase session: keep local session valid without dropping user.
+        backendAuthStatus = SocialBackendAuthStatus.FirebaseJwtPendingThirdPartyConfig
+        return@withContext backendAuthStatus
+      }
+      var claims = FirebaseAuthLogic.inspectJwtClaims(jwt)
+      var didForceRefresh = false
+      if (claims == null || !claims.hasAuthenticatedRoleClaim || claims.isExpired) {
+        if (claims != null && !claims.hasAuthenticatedRoleClaim && claims.isIssuerValid && claims.isAudienceValid) {
+          // Best-effort Spark-compatible claim assignment via Supabase Edge Function (free tier).
+          runCatching {
+            val assignReq =
+              Request.Builder()
+                .url("$baseUrl/functions/v1/assign-firebase-role")
+                .header("apikey", anonKey)
+                .header("Authorization", "Bearer $jwt")
+                .header("Content-Type", "application/json")
+                .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+                .build()
+            okHttp.newCall(assignReq).execute().close()
+          }
+        }
+        // Handles both Edge Function assignment and async `onCreate` propagation.
+        val refreshed = firebaseAuthManager.getIdToken(forceRefresh = true)
+        didForceRefresh = true
+        if (!refreshed.isNullOrBlank()) {
+          jwt = refreshed
+          claims = FirebaseAuthLogic.inspectJwtClaims(refreshed)
+        }
+      }
+      activeFirebaseJwt = jwt
+      if (claims == null || !claims.hasAuthenticatedRoleClaim) {
+        backendAuthStatus = SocialBackendAuthStatus.FirebaseJwtMissingRoleClaim
+        return@withContext backendAuthStatus
+      }
+      if (!claims.isIssuerValid || !claims.isAudienceValid) {
+        backendAuthStatus = SocialBackendAuthStatus.FirebaseJwtPendingThirdPartyConfig
+        return@withContext backendAuthStatus
+      }
+
+      fun callResolveRpc(bearer: String): Pair<Int, String> {
+        val req =
+          Request.Builder()
+            .url("$baseUrl/rest/v1/rpc/resolve_or_create_firebase_profile")
+            .header("apikey", anonKey)
+            .header("Authorization", "Bearer $bearer")
+            .header("Content-Type", "application/json")
+            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        return okHttp.newCall(req).execute().use { resp ->
+          resp.code to resp.body?.string().orEmpty().trim()
+        }
+      }
+
+      try {
+        var (code, body) = callResolveRpc(jwt)
+        if (code == 401 && !didForceRefresh) {
+          val refreshed = firebaseAuthManager.getIdToken(forceRefresh = true)
+          if (!refreshed.isNullOrBlank()) {
+            jwt = refreshed
+            activeFirebaseJwt = refreshed
+            val retry = callResolveRpc(refreshed)
+            code = retry.first
+            body = retry.second
+          }
+        }
+        if (code in 200..299) {
+          val uuid = body.trim('"').trim()
+          if (uuid.isNotBlank() && uuid != "null") {
+            saveMappedFirebaseProfileId(fbUser.uid, uuid)
+            backendAuthStatus = SocialBackendAuthStatus.ConnectedFirebaseJwt
+            connectRealtime()
+            return@withContext backendAuthStatus
+          }
+        }
+        backendAuthStatus = SocialBackendAuthStatus.FirebaseJwtPendingThirdPartyConfig
+        backendAuthStatus
+      } catch (_: java.io.IOException) {
+        backendAuthStatus = SocialBackendAuthStatus.FirebaseJwtPendingThirdPartyConfig
+        backendAuthStatus
+      }
+    }
+
   // ---------------- Auth ----------------
+
+  private val onboardingPrefs: OnboardingPrefsStore by lazy {
+    SharedPreferencesOnboardingPrefsStore(context)
+  }
+
+  fun hasCompletedTutorial(): Boolean = onboardingPrefs.hasCompletedTutorial()
+
+  fun setCompletedTutorial(completed: Boolean) {
+    onboardingPrefs.setCompletedTutorial(completed)
+  }
+
+  fun isGoogleSignInConfigured(): Boolean = BuildConfig.GOOGLE_WEB_CLIENT_ID.isNotBlank()
+
+  fun hasPersistedSession(): Boolean =
+    !currentUid.isNullOrBlank() && (!accessToken.isNullOrBlank() || !refreshToken.isNullOrBlank())
+
+  suspend fun restoreSession(): SessionRestoreOutcome =
+    withContext(Dispatchers.IO) {
+      if (!hasPersistedSession()) return@withContext SessionRestoreOutcome.NoSession
+      val token = accessToken
+      if (token.isNullOrBlank()) {
+        return@withContext when (refreshAccessTokenDetailed()) {
+          RefreshOutcome.Refreshed -> {
+            connectRealtime()
+            SessionRestoreOutcome.Valid
+          }
+          RefreshOutcome.NetworkError -> SessionRestoreOutcome.ValidOfflineFallback
+          RefreshOutcome.Rejected -> {
+            disconnectRealtime()
+            clearSession()
+            SessionRestoreOutcome.Invalid
+          }
+        }
+      }
+      try {
+        val req =
+          Request.Builder()
+            .url("$baseUrl/auth/v1/user")
+            .header("apikey", anonKey)
+            .header("Authorization", "Bearer $token")
+            .get()
+            .build()
+        okHttp.newCall(req).execute().use { resp ->
+          when {
+            resp.isSuccessful -> {
+              connectRealtime()
+              SessionRestoreOutcome.Valid
+            }
+            resp.code == 401 -> {
+              when (refreshAccessTokenDetailed()) {
+                RefreshOutcome.Refreshed -> {
+                  connectRealtime()
+                  SessionRestoreOutcome.Valid
+                }
+                RefreshOutcome.NetworkError -> SessionRestoreOutcome.ValidOfflineFallback
+                RefreshOutcome.Rejected -> {
+                  disconnectRealtime()
+                  clearSession()
+                  SessionRestoreOutcome.Invalid
+                }
+              }
+            }
+            resp.code >= 500 -> SessionRestoreOutcome.ValidOfflineFallback
+            else -> SessionRestoreOutcome.ValidOfflineFallback
+          }
+        }
+      } catch (_: java.io.IOException) {
+        SessionRestoreOutcome.ValidOfflineFallback
+      }
+    }
+
+  suspend fun signInWithEmail(rawEmail: String, password: String): Result<String> =
+    withContext(Dispatchers.IO) {
+      val email = rawEmail.trim()
+      try {
+        val payload =
+          buildJsonObject {
+            put("email", email)
+            put("password", password)
+          }.toString()
+        val req =
+          Request.Builder()
+            .url("$baseUrl/auth/v1/token?grant_type=password")
+            .header("apikey", anonKey)
+            .header("Content-Type", "application/json")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        okHttp.newCall(req).execute().use { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            val kind = DandeAuthLogic.classifyAuthError(resp.code, body)
+            return@withContext Result.failure(
+              IllegalStateException(DandeAuthLogic.userFacingAuthError(kind, "Sign-in failed (${resp.code})")),
+            )
+          }
+          val root = json.parseToJsonElement(body).jsonObject
+          val token = root["access_token"]?.jsonPrimitive?.contentOrNull
+            ?: return@withContext Result.failure(IllegalStateException("Missing access token in response."))
+          val refresh = root["refresh_token"]?.jsonPrimitive?.contentOrNull
+          val uid = root["user"]?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+            ?: return@withContext Result.failure(IllegalStateException("Missing user ID in response."))
+          saveSession(token, refresh, uid)
+          connectRealtime()
+          Result.success(uid)
+        }
+      } catch (_: java.io.IOException) {
+        Result.failure(
+          IllegalStateException(DandeAuthLogic.userFacingAuthError(AuthErrorKind.Network, "")),
+        )
+      } catch (t: Throwable) {
+        Result.failure(IllegalStateException(t.message ?: "Sign-in failed", t))
+      }
+    }
+
+  suspend fun signUpWithEmail(rawEmail: String, password: String): Result<EmailSignUpOutcome> =
+    withContext(Dispatchers.IO) {
+      val email = rawEmail.trim()
+      try {
+        val payload =
+          buildJsonObject {
+            put("email", email)
+            put("password", password)
+          }.toString()
+        val req =
+          Request.Builder()
+            .url("$baseUrl/auth/v1/signup")
+            .header("apikey", anonKey)
+            .header("Content-Type", "application/json")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        okHttp.newCall(req).execute().use { resp ->
+          val body = resp.body?.string().orEmpty()
+          if (!resp.isSuccessful) {
+            val kind = DandeAuthLogic.classifyAuthError(resp.code, body)
+            return@withContext Result.failure(
+              IllegalStateException(DandeAuthLogic.userFacingAuthError(kind, "Account creation failed (${resp.code})")),
+            )
+          }
+          val root = json.parseToJsonElement(body).jsonObject
+          val token = root["access_token"]?.jsonPrimitive?.contentOrNull
+          val refresh = root["refresh_token"]?.jsonPrimitive?.contentOrNull
+          val uid = root["user"]?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+            ?: root["id"]?.jsonPrimitive?.contentOrNull
+          if (!token.isNullOrBlank() && !uid.isNullOrBlank()) {
+            saveSession(token, refresh, uid)
+            connectRealtime()
+            Result.success(EmailSignUpOutcome.SignedIn(uid))
+          } else {
+            Result.success(EmailSignUpOutcome.ConfirmationRequired(email))
+          }
+        }
+      } catch (_: java.io.IOException) {
+        Result.failure(
+          IllegalStateException(DandeAuthLogic.userFacingAuthError(AuthErrorKind.Network, "")),
+        )
+      } catch (t: Throwable) {
+        Result.failure(IllegalStateException(t.message ?: "Account creation failed", t))
+      }
+    }
 
   suspend fun signInAnonymously(): Result<String> =
     withContext(Dispatchers.IO) {
@@ -200,7 +509,8 @@ constructor(
         okHttp.newCall(req).execute().use { resp ->
           val body = resp.body?.string().orEmpty()
           if (!resp.isSuccessful) {
-            error("Supabase Google sign-in failed (${resp.code}): $body")
+            val kind = DandeAuthLogic.classifyAuthError(resp.code, body)
+            error(DandeAuthLogic.userFacingAuthError(kind, "Supabase Google sign-in failed (${resp.code})"))
           }
           val root = json.parseToJsonElement(body).jsonObject
           val token = root["access_token"]?.jsonPrimitive?.contentOrNull
@@ -215,9 +525,11 @@ constructor(
       }
     }
 
-  private fun refreshAccessTokenSync(): Boolean {
-    val rt = refreshToken ?: return false
-    return runCatching {
+  private enum class RefreshOutcome { Refreshed, Rejected, NetworkError }
+
+  private fun refreshAccessTokenDetailed(): RefreshOutcome {
+    val rt = refreshToken ?: return RefreshOutcome.Rejected
+    return try {
       val payload = buildJsonObject { put("refresh_token", rt) }.toString()
       val req =
         Request.Builder()
@@ -227,24 +539,40 @@ constructor(
           .post(payload.toRequestBody(JSON_MEDIA_TYPE))
           .build()
       okHttp.newCall(req).execute().use { resp ->
-        if (!resp.isSuccessful) return@use false
+        if (!resp.isSuccessful) {
+          return@use if (resp.code in listOf(400, 401, 403)) RefreshOutcome.Rejected
+          else RefreshOutcome.NetworkError
+        }
         val body = resp.body?.string().orEmpty()
         val root = json.parseToJsonElement(body).jsonObject
-        val newToken = root["access_token"]?.jsonPrimitive?.contentOrNull ?: return@use false
+        val newToken = root["access_token"]?.jsonPrimitive?.contentOrNull
+          ?: return@use RefreshOutcome.Rejected
         val newRefresh = root["refresh_token"]?.jsonPrimitive?.contentOrNull ?: rt
-        val uid = root["user"]?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull ?: userId ?: return@use false
+        val uid = root["user"]?.jsonObject?.get("id")?.jsonPrimitive?.contentOrNull
+          ?: userId
+          ?: return@use RefreshOutcome.Rejected
         saveSession(newToken, newRefresh, uid)
-        true
+        RefreshOutcome.Refreshed
       }
-    }.getOrDefault(false)
+    } catch (_: java.io.IOException) {
+      RefreshOutcome.NetworkError
+    } catch (_: Throwable) {
+      RefreshOutcome.NetworkError
+    }
   }
 
+  private fun refreshAccessTokenSync(): Boolean =
+    refreshAccessTokenDetailed() == RefreshOutcome.Refreshed
+
   fun signOut() {
+    firebaseAuthManager.signOut()
     disconnectRealtime()
     clearSession()
   }
 
   // ---------------- Authenticated REST helper ----------------
+
+  private fun activeBearerToken(): String = activeFirebaseJwt ?: accessToken ?: anonKey
 
   private fun executeRest(
     method: String,
@@ -253,7 +581,7 @@ constructor(
     prefer: String? = null,
     retried: Boolean = false,
   ): Pair<Int, String> {
-    val token = accessToken ?: anonKey
+    val token = activeBearerToken()
     val builder =
       Request.Builder()
         .url("$baseUrl/rest/v1/$pathWithQuery")
@@ -272,8 +600,18 @@ constructor(
     }
     okHttp.newCall(builder.build()).execute().use { resp ->
       val body = resp.body?.string().orEmpty()
-      if (resp.code == 401 && !retried && refreshAccessTokenSync()) {
-        return executeRest(method, pathWithQuery, bodyJson, prefer, retried = true)
+      if (resp.code == 401 && !retried) {
+        if (activeFirebaseJwt != null) {
+          val refreshed = kotlinx.coroutines.runBlocking {
+            firebaseAuthManager.getIdToken(forceRefresh = true)
+          }
+          if (!refreshed.isNullOrBlank()) {
+            activeFirebaseJwt = refreshed
+            return executeRest(method, pathWithQuery, bodyJson, prefer, retried = true)
+          }
+        } else if (refreshAccessTokenSync()) {
+          return executeRest(method, pathWithQuery, bodyJson, prefer, retried = true)
+        }
       }
       return resp.code to body
     }
@@ -341,6 +679,7 @@ constructor(
         // Best-effort fail-safe opt-out & cleanup of optional Phase 2/3 tables (may return 404 if unapplied).
         runCatching { soulmatesRepo.optOutAndDeleteRemote() }
         runCatching { executeRest("DELETE", "music_statuses?user_id=eq.${enc(uid)}") }
+        runCatching { executeRest("DELETE", "room_memberships?user_id=eq.${enc(uid)}") }
 
         // Delete owner's profile row (ON DELETE CASCADE removes friendships & direct_messages).
         val (code, body) = executeRest("DELETE", "profiles?id=eq.${enc(uid)}")
@@ -350,11 +689,44 @@ constructor(
           )
         }
         disconnectRealtime()
+        firebaseAuthManager.signOut()
         clearSession()
         Result.success(Unit)
       } catch (t: Throwable) {
         Result.failure(IllegalStateException(t.message ?: "Failed to delete social data", t))
       }
+    }
+
+  // ---------------- Short-Lived Room Memberships (public.room_memberships) ----------------
+
+  private val roomMembershipRepo: RoomMembershipRepository by lazy {
+    RoomMembershipRepository(
+      transport =
+        object : RoomMembershipTransport {
+          override fun currentUserId(): String? = currentUid
+
+          override fun executeRest(
+            method: String,
+            pathWithQuery: String,
+            bodyJson: String?,
+            prefer: String?,
+          ): Pair<Int, String> = this@SocialRepository.executeRest(method, pathWithQuery, bodyJson, prefer)
+        },
+    )
+  }
+
+  suspend fun upsertRoomMembership(roomCode: String): RoomMembershipWriteResult =
+    withContext(Dispatchers.IO) { roomMembershipRepo.upsertMembership(roomCode) }
+
+  suspend fun deleteRoomMembership(roomCode: String): RoomMembershipWriteResult =
+    withContext(Dispatchers.IO) { roomMembershipRepo.deleteMembership(roomCode) }
+
+  suspend fun resolveAcceptedFriendsInRoom(
+    roomCode: String,
+    acceptedFriendIds: Set<String>,
+  ): RoomFriendsResolveResult =
+    withContext(Dispatchers.IO) {
+      roomMembershipRepo.resolveAcceptedFriendsInRoom(roomCode, acceptedFriendIds)
     }
 
   // ---------------- Friendship Together Hours (public.friendship_together_hours) ----------------
@@ -1069,7 +1441,7 @@ constructor(
     events: List<String> = listOf("*"),
   ) {
     val ref = refCounter.getAndIncrement().toString()
-    val token = accessToken ?: anonKey
+    val token = activeBearerToken()
     val changeFilters =
       events.map { evt ->
         buildJsonObject {
@@ -1123,6 +1495,12 @@ constructor(
     reconnectJob =
       scope.launch {
         delay(5_000L)
+        if (activeFirebaseJwt != null) {
+          val refreshed = firebaseAuthManager.getIdToken(forceRefresh = true)
+          if (!refreshed.isNullOrBlank()) {
+            activeFirebaseJwt = refreshed
+          }
+        }
         if (currentUid != null) {
           connectRealtime()
         }

@@ -128,10 +128,14 @@ constructor(
     }
   private val boundFriendsByRoom =
     java.util.concurrent.ConcurrentHashMap<String, MutableSet<String>>()
+  @Volatile private var activeRoomCodeForMembership: String? = null
   @Volatile
   var onFriendshipSegmentCommitted:
     ((segmentId: String, friendUid: String, roomCode: String, endedAtEpochMs: Long, durationMs: Long) -> Unit)? =
     null
+  @Volatile var onRoomJoined: ((roomCode: String) -> Unit)? = null
+  @Volatile var onRoomMembersUpdated: ((roomCode: String) -> Unit)? = null
+  @Volatile var onRoomLeft: ((roomCode: String) -> Unit)? = null
   private val _togetherHours = MutableStateFlow(togetherAccumulator.currentSnapshot())
   val togetherHours: StateFlow<TogetherHoursSnapshot> = _togetherHours.asStateFlow()
   private var togetherCheckpointJob: Job? = null
@@ -649,6 +653,8 @@ constructor(
           startHeartbeat()
           startVolumeSyncObservation()
           startFirestoreChatObservation(event.roomCode)
+          activeRoomCodeForMembership = event.roomCode.trim().uppercase()
+          onRoomJoined?.invoke(event.roomCode)
           syncTogetherHours()
           startTogetherCheckpointLoop()
         } catch (e: Exception) {
@@ -660,6 +666,8 @@ constructor(
 
         saveMuteStateOnJoin()
         startFirestoreChatObservation(event.roomCode)
+        activeRoomCodeForMembership = event.roomCode.trim().uppercase()
+        onRoomJoined?.invoke(event.roomCode)
 
         applyPlaybackState(
           currentTrack = event.state.currentTrack,
@@ -684,6 +692,7 @@ constructor(
       }
       is ListenTogetherEvent.UserJoined -> {
         Timber.tag(TAG).d("[SYNC] User joined: ${event.username}")
+        activeRoomCodeForMembership?.let { onRoomMembersUpdated?.invoke(it) }
         syncTogetherHours()
 
         if (isHost) {
@@ -743,6 +752,8 @@ constructor(
       is ListenTogetherEvent.Reconnected -> {
         Timber.tag(TAG).d("Reconnected to room: ${event.roomCode}, isHost: ${event.isHost}")
         startFirestoreChatObservation(event.roomCode)
+        activeRoomCodeForMembership = event.roomCode.trim().uppercase()
+        onRoomJoined?.invoke(event.roomCode)
         try {
 
           val connection = playerConnection
@@ -817,6 +828,7 @@ constructor(
       }
       is ListenTogetherEvent.UserReconnected -> {
         Timber.tag(TAG).d("User reconnected: ${event.username}")
+        activeRoomCodeForMembership?.let { onRoomMembersUpdated?.invoke(it) }
         syncTogetherHours()
       }
       is ListenTogetherEvent.UserDisconnected -> {
@@ -922,6 +934,12 @@ constructor(
     stopTogetherCheckpointLoop()
     hostCommandDedup.clear()
     _togetherHours.value = togetherAccumulator.endSession()
+    val leavingRoomCode = activeRoomCodeForMembership ?: roomState.value?.roomCode?.trim()?.uppercase()
+    activeRoomCodeForMembership = null
+    if (!leavingRoomCode.isNullOrBlank()) {
+      boundFriendsByRoom.remove(leavingRoomCode)
+      onRoomLeft?.invoke(leavingRoomCode)
+    }
 
     lastSyncedIsPlaying = null
     lastSyncedTrackId = null

@@ -1,5 +1,8 @@
 {
   "features": [
+    "Firebase Authentication: Google Sign-In and Email/Password sign-in (with password reset and email verification) integrated with the existing Supabase social backend while preserving local downloads, playlists, and Listen Together",
+    "7-Page Onboarding & Replay Tutorial: interactive walkthrough covering listening, themes, customization, audio, Spotify import, Friends & Rooms, and Soulmates & Cards, plus Replay Tutorial and Sign Out in Settings",
+    "Raw Room-Code Identity Binding: short-lived authenticated room memberships so Listen Together raw room-code joins accurately resolve friend identities for Together Hours",
     "Friendship Together Hours: shared cumulative listening totals per accepted friendship across Listen Together rooms, backed by offline-first idempotent outbox and server-validated segment RPC (zero forged totals, duplicate/overlap safe; requires pending Supabase migration)",
     "Music Soulmates & Shared Blend UI: mutual opt-in/opt-out taste matching card with fail-safe pending-deletion retry in Direct Chat, plus 1-tap local Shared Blend playlist creation",
     "Delete Social Data: two-step in-app social profile, friends, DMs, status, and taste snapshot deletion flow inside Edit Profile (local downloads and playlists preserved)",
@@ -29,6 +32,7 @@
     "Search: a Top results section with what the search is most likely for, of any kind, then the sections by kind with the most relevant first; results are asked for while typing, so they open ready"
   ],
   "bug_fixes": [
+    "Authentication & Social Sync: prevent cross-account stale profile UUID reuse on account switch, force-refresh expiring Firebase ID tokens on Realtime reconnect, validate JWT issuer/audience/role claims, and recover cleanly from deleted profiles and offline sync states",
     "Listen Together: enforce authoritative host playback control (guests intercept Play/Pause/Next/Previous/Seek/queue changes before local ExoPlayer mutation, deduplicate dual-channel commands, suppress host echoes, keep Protobuf-safe raw JSON control envelopes out of chat UI, and sync all guests on reconnect)",
     "Together Hours: fix potential crash-recovery double-counting with atomic SharedPreferences checkpoint IDs and observe room membership changes including UserLeft",
     "Friends & Direct Messaging: fix Flow invariant violation crash in SocialRepository by replacing concurrent flow {} emitters with thread-safe callbackFlow (trySend + awaitClose), and route remaining Player/MiniPlayer replay controls through PlayerConnection for Listen Together guest sync",

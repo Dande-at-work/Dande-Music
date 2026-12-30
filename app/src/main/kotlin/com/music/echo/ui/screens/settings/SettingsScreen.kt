@@ -388,6 +388,35 @@ fun SettingsScreen(
         ),
       )
     }
+    if (matches("replay tutorial", "onboarding", "guide", "tour")) {
+      val accountActions = echo.music.iad1tya.LocalDandeAccountActions.current
+      add(
+        Material3SettingsItem(
+          icon = painterResource(R.drawable.sparks),
+          title = { Text("Replay Tutorial") },
+          description = { Text("Review Friends, Listen Together, Soulmates & Story Cards") },
+          onClick = { accountActions.onReplayTutorial() },
+        ),
+      )
+    }
+    if (matches("sign out", "logout", "dande account")) {
+      val accountActions = echo.music.iad1tya.LocalDandeAccountActions.current
+      add(
+        Material3SettingsItem(
+          icon = painterResource(R.drawable.lock),
+          title = { Text("Sign Out of Dande Music") },
+          description = { Text("Keeps your local downloads & offline playlists on this device") },
+          onClick = {
+            android.app.AlertDialog.Builder(context)
+              .setTitle("Sign Out?")
+              .setMessage("Your local downloads and offline playlists will stay safely on this device. You'll need to sign back in to access Friends, Chat, and Listen Together.")
+              .setNegativeButton("Cancel", null)
+              .setPositiveButton("Sign Out") { _, _ -> accountActions.onSignOut() }
+              .show()
+          },
+        ),
+      )
+    }
     if (matches(aboutText, aboutDesc)) {
       add(
         Material3SettingsItem(

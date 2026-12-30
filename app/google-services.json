@@ -12,7 +12,20 @@
           "package_name": "com.music.dande"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "191292565721-5etu8rgvpnof5esl9m1736av65oas9mr.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.music.dande",
+            "certificate_hash": "4d96644f82fbf9e61187e2559d85824ac42cdb3f"
+          }
+        },
+        {
+          "client_id": "191292565721-pnh63s073b3hgffmpgrgocie4vj51b6t.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyA-gPTWPtgqm0RHyZFozubHSgUZDWPpL1w"
@@ -20,26 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
-        }
-      }
-    },
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:191292565721:android:7eb075b6ea8320360176c8",
-        "android_client_info": {
-          "package_name": "com.music.dande.debug"
-        }
-      },
-      "oauth_client": [],
-      "api_key": [
-        {
-          "current_key": "AIzaSyA-gPTWPtgqm0RHyZFozubHSgUZDWPpL1w"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "191292565721-pnh63s073b3hgffmpgrgocie4vj51b6t.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

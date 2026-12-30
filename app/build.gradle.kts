@@ -39,8 +39,8 @@ android {
     applicationId = vivoIslandPackage ?: "com.music.dande"
     minSdk = 26
     targetSdk = 36
-    versionCode = 175
-    versionName = "1.4.12.17"
+    versionCode = 176
+    versionName = "1.4.12.18"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables.useSupportLibrary = true
@@ -96,6 +96,13 @@ android {
         ?: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impyc2hza2NkZmFqb2tkaGh1YmFwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTgyOTM0MjcsImV4cCI6MjExMzg2OTQyN30.umLUtS73g1-X5MdjsY-tYGUvzjNRT4QRMXqobJWsZc0"
     buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
     buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
+
+    // Optional Google OAuth Web Client ID for Supabase Google Sign-In (never invent a placeholder ID).
+    val googleWebClientId =
+      localProperties.getProperty("GOOGLE_WEB_CLIENT_ID")
+        ?: System.getenv("GOOGLE_WEB_CLIENT_ID")
+        ?: ""
+    buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
   }
 
   flavorDimensions += listOf("abi", "variant")

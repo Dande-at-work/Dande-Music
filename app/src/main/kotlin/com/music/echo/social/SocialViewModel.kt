@@ -18,6 +18,7 @@ class SocialViewModel
 @Inject
 constructor(
   private val repository: SocialRepository,
+  private val firebaseAuthManager: FirebaseAuthManager,
 ) : ViewModel() {
 
   private val _uid = MutableStateFlow(repository.currentUid)
@@ -67,8 +68,48 @@ constructor(
   private val _errorMessage = MutableStateFlow<String?>(null)
   val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
+  private val _authInfoMessage = MutableStateFlow<String?>(null)
+  val authInfoMessage: StateFlow<String?> = _authInfoMessage.asStateFlow()
+
   private val _statusMessage = MutableStateFlow<String?>(null)
   val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+  private val _firebaseUser = MutableStateFlow(firebaseAuthManager.currentUserSummary())
+  val firebaseUser: StateFlow<FirebaseUserSummary?> = _firebaseUser.asStateFlow()
+
+  private val _backendAuthStatus = MutableStateFlow(repository.currentBackendAuthStatus)
+  val backendAuthStatus: StateFlow<SocialBackendAuthStatus> = _backendAuthStatus.asStateFlow()
+
+  private val _sessionChecked = MutableStateFlow(false)
+  private val _hasCompletedTutorial = MutableStateFlow(repository.hasCompletedTutorial())
+  private val _skipTutorialForExistingSession = MutableStateFlow(false)
+  private val _isReplayingTutorial = MutableStateFlow(false)
+  val isReplayingTutorial: StateFlow<Boolean> = _isReplayingTutorial.asStateFlow()
+  val isGoogleSignInConfigured: Boolean = repository.isGoogleSignInConfigured()
+
+  val authGateState: StateFlow<AuthGateState> =
+    combine(
+      _sessionChecked,
+      _firebaseUser,
+      _uid,
+      _hasCompletedTutorial,
+      _skipTutorialForExistingSession,
+      _isReplayingTutorial,
+    ) { args ->
+      val checked = args[0] as Boolean
+      val fbUser = args[1] as FirebaseUserSummary?
+      val currentUid = args[2] as String?
+      val completed = args[3] as Boolean
+      val skipExisting = args[4] as Boolean
+      val replaying = args[5] as Boolean
+      DandeAuthLogic.resolveGate(
+        sessionChecked = checked,
+        hasSession = fbUser != null || !currentUid.isNullOrBlank(),
+        hasCompletedTutorial = completed,
+        shouldSkipTutorialForExistingSession = skipExisting,
+        isReplayingTutorial = replaying,
+      )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, AuthGateState.Checking)
 
   private val _soulmatesOptedIn = MutableStateFlow(repository.isSoulmatesOptedIn())
   val soulmatesOptedIn: StateFlow<Boolean> = _soulmatesOptedIn.asStateFlow()
@@ -115,7 +156,50 @@ constructor(
   private var lastSyncedPresenceKey: String? = null
 
   init {
-    repository.currentUid?.let { startObservingUser(it) }
+    viewModelScope.launch {
+      // 1. Primary: restore valid Firebase Auth session automatically (offline-safe).
+      val existingFirebaseUser = firebaseAuthManager.currentUserSummary()
+      if (existingFirebaseUser != null) {
+        _firebaseUser.value = existingFirebaseUser
+        if (!_hasCompletedTutorial.value) {
+          _skipTutorialForExistingSession.value = true
+          repository.setCompletedTutorial(true)
+          _hasCompletedTutorial.value = true
+        }
+        val status = repository.syncFirebaseSessionWithSupabase()
+        _backendAuthStatus.value = status
+        if (status == SocialBackendAuthStatus.ConnectedFirebaseJwt) {
+          repository.currentUid?.let { startObservingUser(it) }
+        }
+        _sessionChecked.value = true
+        return@launch
+      }
+
+      // 2. Legacy transition fallback: preserve existing Supabase Auth sessions from v1.4.12.17.
+      val hadPersisted = repository.hasPersistedSession()
+      when (repository.restoreSession()) {
+        SessionRestoreOutcome.Valid, SessionRestoreOutcome.ValidOfflineFallback -> {
+          val restoredUid = repository.currentUid
+          if (!restoredUid.isNullOrBlank()) {
+            _backendAuthStatus.value = SocialBackendAuthStatus.ConnectedLegacySupabase
+            if (hadPersisted && !_hasCompletedTutorial.value) {
+              _skipTutorialForExistingSession.value = true
+              repository.setCompletedTutorial(true)
+              _hasCompletedTutorial.value = true
+            }
+            startObservingUser(restoredUid)
+          } else {
+            _uid.value = null
+            _backendAuthStatus.value = SocialBackendAuthStatus.Unauthenticated
+          }
+        }
+        SessionRestoreOutcome.Invalid, SessionRestoreOutcome.NoSession -> {
+          _uid.value = null
+          _backendAuthStatus.value = SocialBackendAuthStatus.Unauthenticated
+        }
+      }
+      _sessionChecked.value = true
+    }
   }
 
   private fun startObservingUser(uid: String) {
@@ -177,28 +261,127 @@ constructor(
       }
   }
 
-  fun signInAnonymously() {
+  private suspend fun onFirebaseSignedIn(summary: FirebaseUserSummary) {
+    _firebaseUser.value = summary
+    _skipTutorialForExistingSession.value = false
+    val status = repository.syncFirebaseSessionWithSupabase()
+    _backendAuthStatus.value = status
+    if (status == SocialBackendAuthStatus.ConnectedFirebaseJwt) {
+      repository.currentUid?.let { startObservingUser(it) }
+    }
+  }
+
+  fun signInWithEmail(email: String, password: String) {
     viewModelScope.launch {
       _isLoading.value = true
       _errorMessage.value = null
-      repository
-        .signInAnonymously()
-        .onSuccess { newUid -> startObservingUser(newUid) }
+      _authInfoMessage.value = null
+      firebaseAuthManager
+        .signInWithEmail(email, password)
+        .onSuccess { summary -> onFirebaseSignedIn(summary) }
         .onFailure { _errorMessage.value = it.message ?: "Sign-in failed" }
       _isLoading.value = false
     }
+  }
+
+  fun signUpWithEmail(email: String, password: String) {
+    viewModelScope.launch {
+      _isLoading.value = true
+      _errorMessage.value = null
+      _authInfoMessage.value = null
+      firebaseAuthManager
+        .signUpWithEmail(email, password)
+        .onSuccess { summary ->
+          onFirebaseSignedIn(summary)
+          if (!summary.isEmailVerified) {
+            _statusMessage.value =
+              "Verification email sent to ${summary.email ?: email.trim()}."
+          }
+        }
+        .onFailure { _errorMessage.value = it.message ?: "Account creation failed" }
+      _isLoading.value = false
+    }
+  }
+
+  fun sendPasswordResetEmail(email: String) {
+    viewModelScope.launch {
+      _isLoading.value = true
+      _errorMessage.value = null
+      _authInfoMessage.value = null
+      firebaseAuthManager
+        .sendPasswordResetEmail(email)
+        .onSuccess {
+          _authInfoMessage.value =
+            "If an account exists for ${email.trim()}, a password reset link has been sent."
+        }
+        .onFailure { _errorMessage.value = it.message ?: "Could not send reset email." }
+      _isLoading.value = false
+    }
+  }
+
+  fun signInAnonymously() {
+    // Anonymous guest access is intentionally disabled by Dande Music's mandatory auth policy.
+    _errorMessage.value = "Sign in with Google or Email & Password to continue."
   }
 
   fun signInWithGoogle(idToken: String) {
     viewModelScope.launch {
       _isLoading.value = true
       _errorMessage.value = null
-      repository
+      _authInfoMessage.value = null
+      firebaseAuthManager
         .signInWithGoogleIdToken(idToken)
-        .onSuccess { newUid -> startObservingUser(newUid) }
+        .onSuccess { summary -> onFirebaseSignedIn(summary) }
         .onFailure { _errorMessage.value = it.message ?: "Google sign-in failed" }
       _isLoading.value = false
     }
+  }
+
+  fun reportAuthError(message: String) {
+    _errorMessage.value = message
+  }
+
+  fun clearAuthMessages() {
+    _errorMessage.value = null
+    _authInfoMessage.value = null
+  }
+
+  fun completeOnboardingTutorial() {
+    repository.setCompletedTutorial(true)
+    _hasCompletedTutorial.value = true
+    _isReplayingTutorial.value = false
+  }
+
+  fun replayOnboardingTutorial() {
+    _isReplayingTutorial.value = true
+  }
+
+  /**
+   * Signs out of Firebase Auth and clears Supabase session tokens.
+   * Never deletes local Room playlists, listening history, or downloaded offline audio files.
+   */
+  fun signOut() {
+    userObserversJob?.cancel()
+    chatMessagesJob?.cancel()
+    repository.signOut()
+    _firebaseUser.value = null
+    _backendAuthStatus.value = SocialBackendAuthStatus.Unauthenticated
+    _uid.value = null
+    _currentUser.value = null
+    _friends.value = emptyList()
+    _incomingRequests.value = emptyList()
+    _chats.value = emptyList()
+    _messages.value = emptyList()
+    _rawMusicStatuses.value = emptyMap()
+    _soulmatesResult.value = null
+    _friendTasteSnapshot.value = null
+    _togetherTotals.value = emptyMap()
+    _isReplayingTutorial.value = false
+    _skipTutorialForExistingSession.value = false
+    _errorMessage.value = null
+    _authInfoMessage.value = null
+    lastSyncedVideoId = null
+    lastSyncedPresenceKey = null
   }
 
   fun completeOnboarding(handle: String, displayName: String, onDone: () -> Unit = {}) {
@@ -538,6 +721,8 @@ constructor(
         .onSuccess {
           userObserversJob?.cancel()
           chatMessagesJob?.cancel()
+          _firebaseUser.value = null
+          _backendAuthStatus.value = SocialBackendAuthStatus.Unauthenticated
           _uid.value = null
           _currentUser.value = null
           _friends.value = emptyList()
@@ -559,6 +744,62 @@ constructor(
           _errorMessage.value = it.message ?: "Could not delete social data right now."
         }
       _isLoading.value = false
+    }
+  }
+
+  fun retryBackendSync() {
+    val fbUser = firebaseAuthManager.currentUserSummary() ?: return
+    if (_backendAuthStatus.value == SocialBackendAuthStatus.ConnectedFirebaseJwt &&
+      !_uid.value.isNullOrBlank()
+    ) {
+      return
+    }
+    viewModelScope.launch {
+      _firebaseUser.value = fbUser
+      val status = repository.syncFirebaseSessionWithSupabase()
+      _backendAuthStatus.value = status
+      if (status == SocialBackendAuthStatus.ConnectedFirebaseJwt) {
+        repository.currentUid?.let { startObservingUser(it) }
+      }
+    }
+  }
+
+  fun handleRoomJoined(
+    roomCode: String,
+    onFriendsResolved: (String, Set<String>) -> Unit,
+  ) {
+    val normalized = RoomMembershipRepository.normalizeRoomCode(roomCode) ?: return
+    if (_uid.value.isNullOrBlank()) return
+    viewModelScope.launch {
+      repository.upsertRoomMembership(normalized)
+      val friendIds = _friends.value.mapTo(hashSetOf()) { it.friendUid }
+      val result = repository.resolveAcceptedFriendsInRoom(normalized, friendIds)
+      if (result is RoomFriendsResolveResult.Resolved && result.friendUids.isNotEmpty()) {
+        onFriendsResolved(normalized, result.friendUids)
+      }
+    }
+  }
+
+  fun handleRoomMembersUpdated(
+    roomCode: String,
+    onFriendsResolved: (String, Set<String>) -> Unit,
+  ) {
+    val normalized = RoomMembershipRepository.normalizeRoomCode(roomCode) ?: return
+    if (_uid.value.isNullOrBlank()) return
+    viewModelScope.launch {
+      val friendIds = _friends.value.mapTo(hashSetOf()) { it.friendUid }
+      val result = repository.resolveAcceptedFriendsInRoom(normalized, friendIds)
+      if (result is RoomFriendsResolveResult.Resolved && result.friendUids.isNotEmpty()) {
+        onFriendsResolved(normalized, result.friendUids)
+      }
+    }
+  }
+
+  fun handleRoomLeft(roomCode: String) {
+    val normalized = RoomMembershipRepository.normalizeRoomCode(roomCode) ?: return
+    if (_uid.value.isNullOrBlank()) return
+    viewModelScope.launch {
+      repository.deleteRoomMembership(normalized)
     }
   }
 
