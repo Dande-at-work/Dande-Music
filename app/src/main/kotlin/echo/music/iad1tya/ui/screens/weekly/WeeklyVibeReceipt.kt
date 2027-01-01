@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,6 +30,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import echo.music.iad1tya.ui.component.GlassEffectConfig
+import echo.music.iad1tya.ui.component.LocalAppBackdrop
+import echo.music.iad1tya.ui.component.backdrop.backdrops.layerBackdrop
+import echo.music.iad1tya.ui.component.backdrop.backdrops.rememberLayerBackdrop
+import echo.music.iad1tya.ui.component.isGlassSupported
+import echo.music.iad1tya.ui.component.liquidGlass
 import echo.music.iad1tya.ui.screens.story.StoryCardTheme
 import echo.music.iad1tya.ui.screens.story.extractStoryArtworkPalette
 import echo.music.iad1tya.ui.theme.NothingFonts
@@ -99,45 +106,68 @@ fun WeeklyVibeReceiptCard(
     }
 
   val maxBucket = remember(data.dailyBuckets) { (data.dailyBuckets.maxOfOrNull { it.playTimeMs } ?: 0L).coerceAtLeast(1L) }
+  val useOpticalGlass = theme.usesExportSafeGlass && isGlassSupported()
+  val receiptBackdrop = rememberLayerBackdrop()
+  val receiptGlassConfig =
+    remember(theme) {
+      GlassEffectConfig(
+        globalEnabled = true,
+        blurRadius = 18f,
+        surfaceOpacity = 0.22f,
+        vibrancy = 1.25f,
+        lensHeight = 0.45f,
+        lensAmount = 0.45f,
+        depthEffect = true,
+        chromaticAberration = true,
+      )
+    }
 
-  Box(modifier = modifier.fillMaxSize().background(bgBrush)) {
-    if (theme.usesDotMatrixHeader) {
-      val dotColor = theme.cardBorder.copy(alpha = if (theme.isDark) 0.45f else 0.65f)
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        val step = 54f
-        var y = 36f
-        while (y < size.height) {
-          var x = 36f
-          while (x < size.width) {
-            drawCircle(color = dotColor, radius = 2.4f, center = Offset(x, y))
-            x += step
+  Box(modifier = modifier.fillMaxSize()) {
+    Box(
+      modifier =
+        Modifier.fillMaxSize()
+          .then(if (useOpticalGlass) Modifier.layerBackdrop(receiptBackdrop) else Modifier)
+          .background(bgBrush),
+    ) {
+      if (theme.usesDotMatrixHeader) {
+        val dotColor = theme.cardBorder.copy(alpha = if (theme.isDark) 0.45f else 0.65f)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val step = 54f
+          var y = 36f
+          while (y < size.height) {
+            var x = 36f
+            while (x < size.width) {
+              drawCircle(color = dotColor, radius = 2.4f, center = Offset(x, y))
+              x += step
+            }
+            y += step
           }
-          y += step
+        }
+      }
+
+      if (theme.usesExportSafeGlass) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors = listOf(accentColor.copy(alpha = 0.50f), Color.Transparent),
+                center = Offset(size.width * 0.2f, size.height * 0.22f),
+                radius = size.width * 0.78f,
+              ),
+          )
+          drawCircle(
+            brush =
+              Brush.radialGradient(
+                colors = listOf(Color(0xFF0EA5E9).copy(alpha = 0.34f), Color.Transparent),
+                center = Offset(size.width * 0.85f, size.height * 0.78f),
+                radius = size.width * 0.70f,
+              ),
+          )
         }
       }
     }
 
-    if (theme.usesExportSafeGlass) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        drawCircle(
-          brush =
-            Brush.radialGradient(
-              colors = listOf(accentColor.copy(alpha = 0.40f), Color.Transparent),
-              center = Offset(size.width * 0.2f, size.height * 0.18f),
-              radius = size.width * 0.72f,
-            ),
-        )
-        drawCircle(
-          brush =
-            Brush.radialGradient(
-              colors = listOf(Color(0xFF0EA5E9).copy(alpha = 0.24f), Color.Transparent),
-              center = Offset(size.width * 0.85f, size.height * 0.82f),
-              radius = size.width * 0.65f,
-            ),
-        )
-      }
-    }
-
+    CompositionLocalProvider(LocalAppBackdrop provides receiptBackdrop) {
     Column(
       modifier = Modifier.fillMaxSize().padding(pad),
       verticalArrangement = Arrangement.SpaceBetween,
@@ -185,9 +215,19 @@ fun WeeklyVibeReceiptCard(
       Box(
         modifier =
           Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(cardRadius))
-            .background(cardFill)
-            .border(borderW, cardBorder, RoundedCornerShape(cardRadius))
+            .then(
+              if (useOpticalGlass) {
+                Modifier.liquidGlass(
+                  config = receiptGlassConfig,
+                  shape = RoundedCornerShape(cardRadius),
+                  applyEdgeEffects = true,
+                )
+              } else {
+                Modifier.clip(RoundedCornerShape(cardRadius))
+                  .background(cardFill)
+                  .border(borderW, cardBorder, RoundedCornerShape(cardRadius))
+              },
+            )
             .padding(cardPad),
       ) {
         Column(verticalArrangement = Arrangement.spacedBy(with(density) { 34f.toDp() })) {
@@ -398,6 +438,7 @@ fun WeeklyVibeReceiptCard(
           color = accentColor,
         )
       }
+    }
     }
   }
 }

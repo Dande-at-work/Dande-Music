@@ -470,6 +470,45 @@ fun FriendsAndChatsScreen(
               val offlineFriends =
                 friends.filterNot { it.isActivelyListening || it.isActuallyOnline || !it.roomCode.isNullOrBlank() }
 
+              item(key = "soulmates_blend_entry") {
+                Surface(
+                  color = cardColor,
+                  border = cardBorder,
+                  shape = RoundedCornerShape(18.dp),
+                  modifier =
+                    Modifier.fillMaxWidth().clickable {
+                      val firstFriend = activeFriends.firstOrNull() ?: friends.firstOrNull()
+                      if (firstFriend != null) {
+                        val encodedName =
+                          URLEncoder.encode(firstFriend.displayName.ifBlank { firstFriend.handle }, "UTF-8")
+                        navController.navigate("social/chat/${firstFriend.friendUid}/$encodedName")
+                      }
+                    },
+                ) {
+                  Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Text(
+                      text = "Music Soulmates & Shared Blend",
+                      style = MaterialTheme.typography.titleSmall,
+                      fontWeight = FontWeight.SemiBold,
+                      color = accentColor,
+                    )
+                    Text(
+                      text =
+                        if (friends.isEmpty()) {
+                          "Add a friend above to compare taste privately and create a local Shared Blend playlist."
+                        } else {
+                          "Tap here (or open any friend chat) to opt in to Music Soulmates and generate a local Shared Blend."
+                        },
+                      style = MaterialTheme.typography.bodySmall,
+                      color = textSecondary,
+                    )
+                  }
+                }
+              }
+
               if (friends.isEmpty()) {
                 item(key = "friends_empty_guide") {
                   Surface(

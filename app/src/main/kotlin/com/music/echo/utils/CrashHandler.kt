@@ -56,6 +56,12 @@ class CrashHandler private constructor(private val applicationContext: Context) 
 
     try {
       val crashLog = buildCrashLog(throwable)
+      echo.music.iad1tya.utils.DiagnosticInfo.recordBreadcrumb(
+        level = "ERROR",
+        tag = "CrashHandler",
+        message = throwable.message,
+        throwable = throwable,
+      )
       Timber.e(throwable, "App crashed")
 
       val intent =

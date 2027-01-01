@@ -4232,6 +4232,7 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     mediaItem: MediaItem?,
     reason: Int,
   ) {
+    recordRecentShuffleTrack(mediaItem?.mediaId)
     retryCarArtwork(mediaItem)
     // Our own Next/Previous skips (runWithSkipFade) handle their fade themselves. The mix's move to
     // the song already heard is no skip: faded as one, the volume went to 0 and back up over half a
@@ -4900,43 +4901,68 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     updateWidgetUI(player.isPlaying)
   }
 
+  private val recentShuffleHistoryLock = Any()
+  private val recentShuffleHistory = ArrayDeque<String>()
+
+  private fun recordRecentShuffleTrack(mediaId: String?) {
+    if (mediaId.isNullOrBlank()) return
+    synchronized(recentShuffleHistoryLock) {
+      recentShuffleHistory.remove(mediaId)
+      recentShuffleHistory.addFirst(mediaId)
+      while (recentShuffleHistory.size > 100) {
+        recentShuffleHistory.removeLast()
+      }
+    }
+  }
+
+  private fun snapshotRecentShuffleHistory(): Set<String> =
+    synchronized(recentShuffleHistoryLock) { recentShuffleHistory.toSet() }
+
   private fun applyShuffleOrder(currentIndex: Int, totalCount: Int, shufflePlaylistFirst: Boolean) {
     if (totalCount == 0) return
 
-    if (shufflePlaylistFirst && originalQueueSize > 0 && originalQueueSize < totalCount) {
-
-      val originalIndices =
-        (0 until originalQueueSize).filter { it != currentIndex }.toMutableList()
-      val addedIndices =
-        (originalQueueSize until totalCount).filter { it != currentIndex }.toMutableList()
-
-      originalIndices.shuffle()
-      addedIndices.shuffle()
-
-      val shuffledIndices = IntArray(totalCount)
-      var pos = 0
-      shuffledIndices[pos++] = currentIndex
-
-      if (currentIndex < originalQueueSize) {
-        originalIndices.forEach { shuffledIndices[pos++] = it }
-        addedIndices.forEach { shuffledIndices[pos++] = it }
+    val balanced =
+      try {
+        dataStore.get(echo.music.iad1tya.constants.BalancedShuffleKey, true)
+      } catch (_: Exception) {
+        true
+      }
+    val recentIds = if (balanced) snapshotRecentShuffleHistory() else emptySet()
+    val artists =
+      if (balanced) {
+        Array(totalCount) { idx ->
+          if (idx in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(idx)
+            item.metadata?.artists?.firstOrNull()?.name
+              ?: item.mediaMetadata.artist?.toString()
+          } else {
+            null
+          }
+        }
       } else {
-        (0 until originalQueueSize).shuffled().forEach { shuffledIndices[pos++] = it }
-        addedIndices.forEach { shuffledIndices[pos++] = it }
+        null
       }
-      player.setShuffleOrder(DefaultShuffleOrder(shuffledIndices, System.currentTimeMillis()))
-    } else {
-      val shuffledIndices = IntArray(totalCount) { it }
-      shuffledIndices.shuffle()
+    val ids =
+      if (balanced) {
+        Array(totalCount) { idx ->
+          if (idx in 0 until player.mediaItemCount) player.getMediaItemAt(idx).mediaId else null
+        }
+      } else {
+        null
+      }
 
-      val currentItemIndexInShuffled = shuffledIndices.indexOf(currentIndex)
-      if (currentItemIndexInShuffled != -1) {
-        val temp = shuffledIndices[0]
-        shuffledIndices[0] = shuffledIndices[currentItemIndexInShuffled]
-        shuffledIndices[currentItemIndexInShuffled] = temp
-      }
-      player.setShuffleOrder(DefaultShuffleOrder(shuffledIndices, System.currentTimeMillis()))
-    }
+    val shuffledIndices =
+      echo.music.iad1tya.playback.BalancedShuffle.buildShuffleOrderArray(
+        currentIndex = currentIndex,
+        totalCount = totalCount,
+        shufflePlaylistFirst = shufflePlaylistFirst,
+        originalQueueSize = originalQueueSize,
+        balanced = balanced,
+        artistByIndex = { idx -> artists?.getOrNull(idx) },
+        recentlyPlayedIds = recentIds,
+        idByIndex = { idx -> ids?.getOrNull(idx) },
+      )
+    player.setShuffleOrder(DefaultShuffleOrder(shuffledIndices, System.currentTimeMillis()))
   }
 
   override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {

@@ -193,6 +193,7 @@ fun AboutScreen(
       }
 
       item {
+        val clipboardManager = LocalClipboardManager.current
         Material3SettingsGroup(
           title = "Privacy & Data",
           items =
@@ -224,6 +225,24 @@ fun AboutScreen(
                   )
                 },
                 onClick = { navController.navigate("social/friends") },
+              ),
+              Material3SettingsItem(
+                icon = painterResource(R.drawable.content_copy),
+                title = { Text("Copy debug info") },
+                description = {
+                  Text(
+                    "Copies app version, Android version, and sanitized error breadcrumbs (no credentials, tokens, emails, handles, or listening history).",
+                  )
+                },
+                onClick = {
+                  val report = echo.music.iad1tya.utils.DiagnosticInfo.formatDebugReport()
+                  clipboardManager.setText(AnnotatedString(report))
+                  Toast.makeText(
+                    context,
+                    "Copied sanitized debug info",
+                    Toast.LENGTH_SHORT,
+                  ).show()
+                },
               ),
             ),
         )

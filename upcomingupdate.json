@@ -1,5 +1,10 @@
 {
   "features": [
+    "Inline Lyrics Calibration: compact Sync chip and live-preview ±0.05s / ±0.5s timing bar directly on the lyrics screen with instant reset (reuses per-song Room lyricsOffset)",
+    "Balanced Shuffle: distributes tracks across primary artists to avoid back-to-back repeats, deprioritizes recently played tracks, and preserves manually queued songs (toggleable under Settings → Player)",
+    "Copy Debug Info: privacy-safe diagnostic copy action under Settings → About → Privacy & Data with app/Android/device details and sanitized WARN/ERROR breadcrumbs",
+    "Top Bar Labels & Friends Shortcuts: added Stats, Friends, and Listen labels below top bar icons with a slightly taller top bar, plus a direct Music Soulmates & Shared Blend card inside the Friends tab",
+    "Weekly Vibe Receipt Liquid Glass: upgraded the receipt card to use the real Mini Player layerBackdrop and liquidGlass RenderEffect blur/refraction pipeline on Android 12+ (clean translucent fallback on Android 11 and below)",
     "Firebase Authentication: Google Sign-In and Email/Password sign-in (with password reset and email verification) integrated with the existing Supabase social backend while preserving local downloads, playlists, and Listen Together",
     "7-Page Onboarding & Replay Tutorial: interactive walkthrough covering listening, themes, customization, audio, Spotify import, Friends & Rooms, and Soulmates & Cards, plus Replay Tutorial and Sign Out in Settings",
     "Raw Room-Code Identity Binding: short-lived authenticated room memberships so Listen Together raw room-code joins accurately resolve friend identities for Together Hours",
@@ -32,6 +37,7 @@
     "Search: a Top results section with what the search is most likely for, of any kind, then the sections by kind with the most relevant first; results are asked for while typing, so they open ready"
   ],
   "bug_fixes": [
+    "Music Status: surface the exact HTTP 400/422 error code and sanitized detail instead of masking server rejections as a generic \"Invalid Music Status.\" message",
     "Authentication & Social Sync: prevent cross-account stale profile UUID reuse on account switch, force-refresh expiring Firebase ID tokens on Realtime reconnect, validate JWT issuer/audience/role claims, and recover cleanly from deleted profiles and offline sync states",
     "Listen Together: enforce authoritative host playback control (guests intercept Play/Pause/Next/Previous/Seek/queue changes before local ExoPlayer mutation, deduplicate dual-channel commands, suppress host echoes, keep Protobuf-safe raw JSON control envelopes out of chat UI, and sync all guests on reconnect)",
     "Together Hours: fix potential crash-recovery double-counting with atomic SharedPreferences checkpoint IDs and observe room membership changes including UserLeft",

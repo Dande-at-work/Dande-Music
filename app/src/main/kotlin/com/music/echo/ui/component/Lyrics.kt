@@ -246,6 +246,22 @@ fun Lyrics(
   val lyricsEntity by playerConnection.currentLyrics.collectAsState(initial = null)
   val currentSong by playerConnection.currentSong.collectAsState(initial = null)
   val lyrics = remember(lyricsEntity) { lyricsEntity?.lyrics?.trim() }
+  var previewLyricsOffset by remember(currentSong?.song?.id) {
+    mutableIntStateOf(currentSong?.song?.lyricsOffset ?: 0)
+  }
+  var showInlineOffsetBar by rememberSaveable(currentSong?.song?.id) { mutableStateOf(false) }
+  LaunchedEffect(currentSong?.song?.id, currentSong?.song?.lyricsOffset) {
+    previewLyricsOffset = currentSong?.song?.lyricsOffset ?: 0
+  }
+  val persistLyricsOffset: (Int) -> Unit = { nextOffset ->
+    previewLyricsOffset = nextOffset
+    val songEntity = currentSong?.song
+    if (songEntity != null) {
+      scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        database.query { upsert(songEntity.copy(lyricsOffset = nextOffset)) }
+      }
+    }
+  }
 
   val playerBackground by
     rememberEnumPreference(
@@ -650,7 +666,7 @@ fun Lyrics(
       val sliderPosition = sliderPositionProvider()
       isSeeking = sliderPosition != null
       val pos = sliderPosition ?: playerConnection.displayPosition
-      val lyricsOffset = currentSong?.song?.lyricsOffset ?: 0
+      val lyricsOffset = previewLyricsOffset
       val newIndex = findCurrentLineIndex(lines, pos + lyricsOffset)
       if (newIndex != currentLineIndex) {
         currentLineIndex = newIndex
@@ -940,7 +956,7 @@ fun Lyrics(
             }
           }
         } else {
-          val lyricsOffset = currentSong?.song?.lyricsOffset?.toLong() ?: 0L
+          val lyricsOffset = previewLyricsOffset.toLong()
 
           itemsIndexed(items = lines, key = { index, item -> "$index-${item.time}" }) { index, item
             ->
@@ -1004,7 +1020,7 @@ fun Lyrics(
                     else showMaxSelectionToast = true
                   }
                 } else if (isSynced && changeLyrics && !isGuest) {
-                  val offset = currentSong?.song?.lyricsOffset ?: 0
+                  val offset = previewLyricsOffset
                   playerConnection.seekTo((item.time - offset).coerceAtLeast(0))
                   scope.launch {
                     lazyListState.scrollToItem(index = index)
@@ -1047,7 +1063,7 @@ fun Lyrics(
 
     Box(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)) {
       AnimatedVisibility(
-        visible = !isAutoScrollEnabled && isSynced && !isSelectionModeActive,
+        visible = !isAutoScrollEnabled && isSynced && !isSelectionModeActive && !showInlineOffsetBar,
         enter = slideInVertically { it } + fadeIn(),
         exit = slideOutVertically { it } + fadeOut(),
       ) {
@@ -1140,6 +1156,28 @@ fun Lyrics(
           }
         }
       }
+
+      echo.music.iad1tya.ui.component.InlineLyricsOffsetBar(
+        visible = showInlineOffsetBar && isSynced && !isSelectionModeActive,
+        offsetMs = previewLyricsOffset,
+        enabled = currentSong?.song != null,
+        onAdjust = { delta ->
+          persistLyricsOffset(
+            echo.music.iad1tya.ui.component.adjustLyricsOffsetMs(previewLyricsOffset, delta),
+          )
+        },
+        onReset = { persistLyricsOffset(0) },
+        onDismiss = { showInlineOffsetBar = false },
+      )
+    }
+
+    if (isSynced && !isSelectionModeActive && !showInlineOffsetBar) {
+      echo.music.iad1tya.ui.component.InlineLyricsOffsetChip(
+        offsetMs = previewLyricsOffset,
+        enabled = currentSong?.song != null,
+        onClick = { showInlineOffsetBar = true },
+        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp),
+      )
     }
 
     if (showProgressDialog) {

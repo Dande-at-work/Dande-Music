@@ -88,7 +88,15 @@ fun classifyMusicStatusHttpError(code: Int, body: String): MusicStatusError {
             "Status must be 1 to $MAX_STATUS_CODE_POINTS characters."
           lower.contains("music_statuses_text_normalized") ->
             "Status cannot contain tabs, newlines, or consecutive spaces."
-          else -> "Invalid Music Status."
+          else -> {
+            val detail =
+              body
+                ?.replace(Regex("\\s+"), " ")
+                ?.trim()
+                ?.take(80)
+                ?.takeIf { it.isNotBlank() }
+            if (detail != null) "Invalid Music Status ($code): $detail" else "Invalid Music Status."
+          }
         }
       MusicStatusError.Validation(msg)
     }

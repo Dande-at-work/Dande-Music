@@ -191,6 +191,8 @@ fun PlayerSettings(
     rememberPreference(RememberShuffleAndRepeatKey, defaultValue = true)
   val (shufflePlaylistFirst, onShufflePlaylistFirstChange) =
     rememberPreference(ShufflePlaylistFirstKey, defaultValue = false)
+  val (balancedShuffle, onBalancedShuffleChange) =
+    rememberPreference(echo.music.iad1tya.constants.BalancedShuffleKey, defaultValue = true)
   val (preventDuplicateTracksInQueue, onPreventDuplicateTracksInQueueChange) =
     rememberPreference(PreventDuplicateTracksInQueueKey, defaultValue = false)
   val (stopMusicOnTaskClear, onStopMusicOnTaskClearChange) =
@@ -1164,6 +1166,33 @@ fun PlayerSettings(
               )
             },
             onClick = { onShufflePlaylistFirstChange(!shufflePlaylistFirst) },
+          ),
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == "Balanced shuffle"),
+            icon = painterResource(R.drawable.shuffle),
+            title = { Text("Balanced shuffle") },
+            description = {
+              Text(
+                "Spreads artists across the queue, avoids back-to-back tracks by the same artist, and keeps manually queued songs preserved.",
+              )
+            },
+            trailingContent = {
+              EchoSwitch(
+                checked = balancedShuffle,
+                onCheckedChange = onBalancedShuffleChange,
+                thumbContent = {
+                  Icon(
+                    painter =
+                      painterResource(
+                        id = if (balancedShuffle) R.drawable.check else R.drawable.close,
+                      ),
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
+              )
+            },
+            onClick = { onBalancedShuffleChange(!balancedShuffle) },
           ),
           Material3SettingsItem(
             isHighlighted =

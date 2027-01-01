@@ -30,6 +30,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -1642,6 +1643,7 @@ class MainActivity : ComponentActivity() {
               ) {
                 Row {
                   TopAppBar(
+                    expandedHeight = 76.dp,
                     title = {
                       if (isNothingTheme) {
                         Row(
@@ -1678,13 +1680,31 @@ class MainActivity : ComponentActivity() {
                           )
                         }
                       }
-                      IconButton(onClick = { navController.navigate("stats") }) {
+                      Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier =
+                          Modifier.clip(RoundedCornerShape(10.dp))
+                            .clickable { navController.navigate("stats") }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                      ) {
                         Icon(
                           painter = painterResource(R.drawable.stats),
                           contentDescription = stringResource(R.string.stats),
                         )
+                        Text(
+                          text = stringResource(R.string.stats),
+                          style = MaterialTheme.typography.labelSmall,
+                          fontSize = 10.sp,
+                          maxLines = 1,
+                        )
                       }
-                      IconButton(onClick = { navController.navigate("social/friends") }) {
+                      Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier =
+                          Modifier.clip(RoundedCornerShape(10.dp))
+                            .clickable { navController.navigate("social/friends") }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                      ) {
                         Box(contentAlignment = Alignment.Center) {
                           Icon(
                             painter = painterResource(R.drawable.group),
@@ -1700,14 +1720,30 @@ class MainActivity : ComponentActivity() {
                             )
                           }
                         }
+                        Text(
+                          text = "Friends",
+                          style = MaterialTheme.typography.labelSmall,
+                          fontSize = 10.sp,
+                          maxLines = 1,
+                        )
                       }
                       if (listenTogetherInTopBar) {
-                        IconButton(
-                          onClick = { navController.navigate("listen_together_from_topbar") },
+                        Column(
+                          horizontalAlignment = Alignment.CenterHorizontally,
+                          modifier =
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                              .clickable { navController.navigate("listen_together_from_topbar") }
+                              .padding(horizontal = 6.dp, vertical = 4.dp),
                         ) {
                           Icon(
                             painter = painterResource(R.drawable.group_outlined),
                             contentDescription = stringResource(R.string.together),
+                          )
+                          Text(
+                            text = "Listen",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            maxLines = 1,
                           )
                         }
                       }
