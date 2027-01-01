@@ -8817,6 +8817,42 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     prebuffered = PrebufferedTransition(secPlayer, plan, targetMediaId, startTime, startMs)
   }
 
+  /**
+   * Immediately mixes into the next track (Appy Music "Mix Into Next Song Now").
+   * Reuses the active Automix plan when it matches the upcoming song; otherwise performs
+   * a smooth crossfade even when automatic crossfade is turned off.
+   */
+  fun mixIntoNextNow(): Boolean {
+    if (isCrossfading.value || skipFadeJob?.isActive == true) return false
+    if (
+      isBitPerfectEnabled &&
+        usbDacManager.activeDacFlow.value is echo.music.usbaudio.DacDeviceState.Connected
+    ) {
+      return false
+    }
+    if (player.mediaItemCount == 0 || player.playbackState == Player.STATE_IDLE) return false
+    val targetIndex =
+      if (player.repeatMode == REPEAT_MODE_ONE) player.currentMediaItemIndex
+      else player.nextMediaItemIndex
+    if (targetIndex == C.INDEX_UNSET) return false
+    val targetMediaId = player.getMediaItemAt(targetIndex).mediaId
+
+    crossfadeTriggerJob?.cancel()
+    crossfadeTriggerJob = null
+
+    val matchingPlan = activeAutomixPlan?.takeIf { it.nextId == targetMediaId }
+    if (matchingPlan == null) {
+      crossfadeFadeOverrideMs = crossfadeDuration.toLong().coerceIn(2500L, 6000L)
+    } else {
+      crossfadeFadeOverrideMs = null
+    }
+    if (!player.playWhenReady) {
+      player.playWhenReady = true
+    }
+    startCrossfade(matchingPlan)
+    return isCrossfading.value
+  }
+
   private fun startCrossfade(plan: AutomixPlan? = null) {
     if (isCrossfading.value) return
     automixLog(

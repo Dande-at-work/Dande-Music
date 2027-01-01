@@ -672,6 +672,29 @@ fun PlayerMenu(
               ),
             )
 
+            if (!isEpisode) {
+              add(
+                Material3MenuItemData(
+                  title = { Text(text = "Mix into next song") },
+                  icon = {
+                    Icon(
+                      painter = painterResource(R.drawable.ic_mix_beta),
+                      contentDescription = null,
+                      modifier = Modifier.size(24.dp),
+                    )
+                  },
+                  onClick = {
+                    val started = playerConnection.mixIntoNextNow()
+                    Toast.makeText(
+                      context,
+                      if (started) "Mixing into next song…" else "No next song available to mix",
+                      Toast.LENGTH_SHORT,
+                    ).show()
+                    onDismiss()
+                  },
+                ),
+              )
+            }
             add(
               Material3MenuItemData(
                 title = { Text(text = "Ambient Mode") },

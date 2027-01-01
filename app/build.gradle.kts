@@ -39,8 +39,8 @@ android {
     applicationId = vivoIslandPackage ?: "com.music.dande"
     minSdk = 26
     targetSdk = 36
-    versionCode = 177
-    versionName = "1.4.12.19"
+    versionCode = 178
+    versionName = "1.4.12.20"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables.useSupportLibrary = true

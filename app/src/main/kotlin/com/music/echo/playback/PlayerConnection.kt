@@ -561,6 +561,37 @@ class PlayerConnection(
     }
   }
 
+  /** Immediately triggers a smooth mix/crossfade transition into the next track when supported. */
+  fun mixIntoNextNow(): Boolean {
+    return try {
+      val castHandler = service.castConnectionHandler
+      if (castHandler?.isCasting?.value == true) {
+        castHandler.skipToNext()
+        return true
+      }
+      if (lanSync.isRemoteControlling.value) {
+        lanSync.nextRemote()
+        return true
+      }
+      if (
+        !allowInternalSync &&
+          onGuestPlaybackCommand?.invoke(
+            echo.music.iad1tya.listentogether.PlaybackActions.SKIP_NEXT,
+            null,
+          ) == true
+      ) {
+        return true
+      }
+      if (!allowInternalSync && shouldBlockPlaybackChanges?.invoke() == true) return false
+      val started = service.mixIntoNextNow()
+      if (started) onSkipNext?.invoke()
+      started
+    } catch (e: Exception) {
+      Timber.tag(TAG).e(e, "Error in mixIntoNextNow")
+      false
+    }
+  }
+
   var onRestartSong: (() -> Unit)? = null
 
   fun seekToPrevious() {

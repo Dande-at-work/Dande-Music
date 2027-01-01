@@ -1,5 +1,9 @@
 {
   "features": [
+    "Mix into next song: 1-tap DJ transition in the player menu (right above Ambient Mode) that reuses the active Automix plan or smoothly crossfades into the upcoming track from any point in a song",
+    "Refined Ambient Mode: added a minimal 12h/24h bedside wall clock, 4-quadrant cover-tinted radial glow and orbiting bar ring, subtle cover pulse, soft OLED scrim, and 90s anti-burn-in drift",
+    "Player Controls Polish: swelling 7dp-to-13dp slim scrubber bar on touch/drag, tactile ±14dp directional spring nudges on Previous/Next, and balanced symmetric transport spacing",
+    "Listen Together Idle Auto-Disconnect: automatically closes rooms after 5 consecutive minutes with no song playing (with buffering-safe monotonic tracking and a notice toast)",
     "Inline Lyrics Calibration: compact Sync chip and live-preview ±0.05s / ±0.5s timing bar directly on the lyrics screen with instant reset (reuses per-song Room lyricsOffset)",
     "Balanced Shuffle: distributes tracks across primary artists to avoid back-to-back repeats, deprioritizes recently played tracks, and preserves manually queued songs (toggleable under Settings → Player)",
     "Copy Debug Info: privacy-safe diagnostic copy action under Settings → About → Privacy & Data with app/Android/device details and sanitized WARN/ERROR breadcrumbs",
@@ -37,6 +41,7 @@
     "Search: a Top results section with what the search is most likely for, of any kind, then the sections by kind with the most relevant first; results are asked for while typing, so they open ready"
   ],
   "bug_fixes": [
+    "Ambient Mode: ignore Nothing Dark theme so album-art glow and Glow/Fade lyrics effects render properly, and fix lyrics not auto-scrolling smoothly by switching InlineLyricsView positionProvider to nullable",
     "Music Status: surface the exact HTTP 400/422 error code and sanitized detail instead of masking server rejections as a generic \"Invalid Music Status.\" message",
     "Authentication & Social Sync: prevent cross-account stale profile UUID reuse on account switch, force-refresh expiring Firebase ID tokens on Realtime reconnect, validate JWT issuer/audience/role claims, and recover cleanly from deleted profiles and offline sync states",
     "Listen Together: enforce authoritative host playback control (guests intercept Play/Pause/Next/Previous/Seek/queue changes before local ExoPlayer mutation, deduplicate dual-channel commands, suppress host echoes, keep Protobuf-safe raw JSON control envelopes out of chat UI, and sync all guests on reconnect)",

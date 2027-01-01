@@ -231,9 +231,14 @@ constructor(
 
           sendPlayState(playWhenReady, player)
           syncTogetherHours()
+          refreshIdleGuard()
         } catch (e: Exception) {
           Timber.tag(TAG).e(e, "Error in onPlayWhenReadyChanged")
         }
+      }
+
+      override fun onIsPlayingChanged(isPlaying: Boolean) {
+        refreshIdleGuard()
       }
 
       private fun sendPlayState(playWhenReady: Boolean, player: Player) {
@@ -657,6 +662,7 @@ constructor(
           onRoomJoined?.invoke(event.roomCode)
           syncTogetherHours()
           startTogetherCheckpointLoop()
+          startIdleDisconnectMonitor()
         } catch (e: Exception) {
           Timber.tag(TAG).e(e, "Error handling RoomCreated event")
         }
@@ -668,6 +674,7 @@ constructor(
         startFirestoreChatObservation(event.roomCode)
         activeRoomCodeForMembership = event.roomCode.trim().uppercase()
         onRoomJoined?.invoke(event.roomCode)
+        startIdleDisconnectMonitor()
 
         applyPlaybackState(
           currentTrack = event.state.currentTrack,
@@ -932,6 +939,7 @@ constructor(
     stopVolumeSyncObservation()
     stopFirestoreChatObservation()
     stopTogetherCheckpointLoop()
+    stopIdleDisconnectMonitor()
     hostCommandDedup.clear()
     _togetherHours.value = togetherAccumulator.endSession()
     val leavingRoomCode = activeRoomCodeForMembership ?: roomState.value?.roomCode?.trim()?.uppercase()
@@ -2164,6 +2172,62 @@ constructor(
     heartbeatJob?.cancel()
     heartbeatJob = null
     Timber.tag(TAG).d("Host heartbeat stopped")
+  }
+
+  private val idleGuard = echo.music.iad1tya.listentogether.ListenTogetherIdleGuard()
+  private var idleDisconnectJob: Job? = null
+  private val _idleDisconnectNotice = MutableStateFlow<String?>(null)
+  val idleDisconnectNotice = _idleDisconnectNotice.asStateFlow()
+
+  fun clearIdleDisconnectNotice() {
+    _idleDisconnectNotice.value = null
+  }
+
+  private fun isRoomPlaybackActive(): Boolean {
+    val player = playerConnection?.player ?: return false
+    return player.isPlaying || (player.playWhenReady && player.playbackState == Player.STATE_BUFFERING)
+  }
+
+  private fun refreshIdleGuard() {
+    idleGuard.onStateChanged(
+      inRoom = isInRoom,
+      isPlaying = isRoomPlaybackActive(),
+      nowMs = android.os.SystemClock.elapsedRealtime(),
+    )
+  }
+
+  private fun startIdleDisconnectMonitor() {
+    idleDisconnectJob?.cancel()
+    idleGuard.reset()
+    _idleDisconnectNotice.value = null
+    idleGuard.onStateChanged(
+      inRoom = isInRoom,
+      isPlaying = isRoomPlaybackActive(),
+      nowMs = android.os.SystemClock.elapsedRealtime(),
+    )
+    idleDisconnectJob = scope.launch {
+      while (isInRoom) {
+        delay(5_000L)
+        if (!isInRoom) break
+        val active = isRoomPlaybackActive()
+        if (idleGuard.shouldDisconnect(isInRoom, active, android.os.SystemClock.elapsedRealtime())) {
+          val notice = "Room disconnected after 5 minutes with no song playing."
+          Timber.tag(TAG).i(notice)
+          _idleDisconnectNotice.value = notice
+          kotlinx.coroutines.withContext(Dispatchers.Main) {
+            android.widget.Toast.makeText(context, notice, android.widget.Toast.LENGTH_LONG).show()
+          }
+          leaveRoom()
+          break
+        }
+      }
+    }
+  }
+
+  private fun stopIdleDisconnectMonitor() {
+    idleDisconnectJob?.cancel()
+    idleDisconnectJob = null
+    idleGuard.reset()
   }
 
   private fun currentChatUserId(): String =

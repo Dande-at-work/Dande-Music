@@ -20,6 +20,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -2663,15 +2664,15 @@ fun BottomSheetPlayer(
             val trackInteractionSource = remember { MutableInteractionSource() }
             val isTrackDragged by trackInteractionSource.collectIsDraggedAsState()
             val isTrackPressed by trackInteractionSource.collectIsPressedAsState()
-            val isTrackActive = (isTrackDragged || isTrackPressed) && !useNewPlayerDesign
+            val isTrackActive = isTrackDragged || isTrackPressed
 
             val trackHeight by
               animateDpAsState(
-                targetValue = if (isTrackActive) 16.dp else 10.dp,
+                targetValue = if (isTrackActive) 13.dp else 7.dp,
                 animationSpec =
                   spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium,
+                    dampingRatio = 0.63f,
+                    stiffness = 511f,
                   ),
                 label = "trackHeight",
               )
@@ -3239,10 +3240,11 @@ fun BottomSheetPlayer(
             val seekButtonSquircle = if (isNothing) CircleShape else RoundedCornerShape(15.dp)
             val nothingSideBorder =
               if (isNothing) Modifier.border(1.dp, nothingTokens.border, CircleShape) else Modifier
+            val prevSkipNudge = remember { Animatable(0f) }
+            val nextSkipNudge = remember { Animatable(0f) }
 
             Row(
-              horizontalArrangement =
-                if (showSeekButtons) Arrangement.SpaceEvenly else Arrangement.Center,
+              horizontalArrangement = Arrangement.SpaceEvenly,
               verticalAlignment = Alignment.CenterVertically,
               modifier =
                 Modifier.fillMaxWidth()
@@ -3251,7 +3253,14 @@ fun BottomSheetPlayer(
               FilledIconButton(
                 onClick = {
                   if (backLongPressFired) backLongPressFired = false
-                  else playerConnection.seekToPrevious()
+                  else {
+                    coroutineScope.launch {
+                      prevSkipNudge.snapTo(0f)
+                      prevSkipNudge.animateTo(-14f, tween(90))
+                      prevSkipNudge.animateTo(0f, spring(dampingRatio = 0.38f, stiffness = 420f))
+                    }
+                    playerConnection.seekToPrevious()
+                  }
                 },
                 enabled = (canSkipPrevious || isLanRemote) && !isListenTogetherGuest,
                 shape = mainButtonSquircle,
@@ -3265,6 +3274,7 @@ fun BottomSheetPlayer(
                   Modifier.size(sideTransportSize).then(nothingSideBorder).graphicsLayer {
                     scaleX = backButtonScale
                     scaleY = backButtonScale
+                    translationX = prevSkipNudge.value.dp.toPx()
                   },
               ) {
                 Icon(
@@ -3297,8 +3307,6 @@ fun BottomSheetPlayer(
                     modifier = Modifier.size(24.dp),
                   )
                 }
-              } else {
-                Spacer(modifier = Modifier.width(if (isNothing) 20.dp else 16.dp))
               }
 
               val cookieIndent by
@@ -3413,12 +3421,17 @@ fun BottomSheetPlayer(
                     modifier = Modifier.size(24.dp),
                   )
                 }
-              } else {
-                Spacer(modifier = Modifier.width(if (isNothing) 20.dp else 16.dp))
               }
 
               FilledIconButton(
-                onClick = playerConnection::seekToNext,
+                onClick = {
+                  coroutineScope.launch {
+                    nextSkipNudge.snapTo(0f)
+                    nextSkipNudge.animateTo(14f, tween(90))
+                    nextSkipNudge.animateTo(0f, spring(dampingRatio = 0.38f, stiffness = 420f))
+                  }
+                  playerConnection.seekToNext()
+                },
                 enabled = (canSkipNext || isLanRemote) && !isListenTogetherGuest,
                 shape = mainButtonSquircle,
                 interactionSource = nextInteractionSource,
@@ -3431,6 +3444,7 @@ fun BottomSheetPlayer(
                   Modifier.size(sideTransportSize).then(nothingSideBorder).graphicsLayer {
                     scaleX = nextButtonScale
                     scaleY = nextButtonScale
+                    translationX = nextSkipNudge.value.dp.toPx()
                   },
               ) {
                 Icon(
@@ -3978,7 +3992,7 @@ fun InlineLyricsView(
   mediaMetadata: MediaMetadata?,
   showLyrics: Boolean,
   modifier: Modifier = Modifier,
-  positionProvider: () -> Long,
+  positionProvider: () -> Long? = { null },
 ) {
   val playerConnection = LocalPlayerConnection.current ?: return
   val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)

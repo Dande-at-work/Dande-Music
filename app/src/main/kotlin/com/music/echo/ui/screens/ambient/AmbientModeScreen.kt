@@ -5,11 +5,22 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,16 +42,23 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -51,15 +69,24 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.navigation.NavController
 import coil3.compose.AsyncImage
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import echo.music.iad1tya.LocalPlayerConnection
 import echo.music.iad1tya.constants.*
 import echo.music.iad1tya.extensions.togglePlayPause
 import echo.music.iad1tya.ui.player.InlineLyricsView
+import echo.music.iad1tya.ui.theme.LocalIsNothingTheme
 import echo.music.iad1tya.ui.theme.NothingTextStyles
 import echo.music.iad1tya.ui.theme.isNothingTheme
 import echo.music.iad1tya.ui.theme.nothing
 import echo.music.iad1tya.utils.rememberPreference
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 @androidx.compose.material3.ExperimentalMaterial3Api
@@ -154,15 +181,96 @@ fun AmbientModeScreen(navController: NavController) {
         )
       },
   ) {
-    val isNothing = MaterialTheme.isNothingTheme
-    val nothingTokens = MaterialTheme.nothing
+  CompositionLocalProvider(LocalIsNothingTheme provides false) {
+    val isPlaying by playerConnection.isPlaying.collectAsState()
+    val phaseSeconds = remember { mutableDoubleStateOf(0.0) }
+    val pulse = remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(isPlaying, mediaMetadata?.id) {
+      if (isPlaying) {
+        var lastNanos = 0L
+        while (true) {
+          val frameNanos = withFrameNanos { it }
+          val dt =
+            if (lastNanos == 0L) 0.016
+            else ((frameNanos - lastNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
+          lastNanos = frameNanos
+          val nextPhase = phaseSeconds.doubleValue + dt
+          phaseSeconds.doubleValue = nextPhase
+          // Gentle ~116 BPM-feel rhythmic envelope that smoothly breathes while playing.
+          val rawBeat = ((sin(nextPhase * 6.07) + 1.0) * 0.5).toFloat()
+          val shaped = rawBeat * rawBeat * rawBeat
+          val rate = if (shaped > pulse.floatValue) 18f else 8f
+          pulse.floatValue += (shaped - pulse.floatValue) * (1f - exp(-dt.toFloat() * rate))
+        }
+      } else {
+        animate(pulse.floatValue, 0f, animationSpec = tween(500)) { v, _ ->
+          pulse.floatValue = v
+        }
+      }
+    }
+
+    val quadrantColors by
+      produceState(initialValue = List(4) { Color.White }, mediaMetadata?.id, mediaMetadata?.thumbnailUrl) {
+        val url = mediaMetadata?.thumbnailUrl
+        if (url.isNullOrBlank()) {
+          value = List(4) { Color.White }
+          return@produceState
+        }
+        value =
+          withContext(Dispatchers.IO) {
+            val req =
+              ImageRequest.Builder(context)
+                .data(url)
+                .size(64, 64)
+                .allowHardware(false)
+                .build()
+            val bitmap = runCatching { context.imageLoader.execute(req).image?.toBitmap() }.getOrNull()
+            if (bitmap != null) extractQuadrantColors(bitmap) else List(4) { Color.White }
+          }
+      }
+    val tints =
+      List(4) { i ->
+        animateColorAsState(
+          targetValue = quadrantColors.getOrElse(i) { Color.White },
+          animationSpec = tween(1200),
+          label = "ambientTint$i",
+        )
+      }
+    val ringAwake =
+      animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0f,
+        animationSpec = tween(900),
+        label = "ambientRingAwake",
+      )
+    val drift by
+      rememberInfiniteTransition(label = "ambientDrift").animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec =
+          infiniteRepeatable(
+            animation = tween(90_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+          ),
+        label = "ambientDriftOffset",
+      )
+
     AmbientGlowBackground(mediaMetadata = mediaMetadata, modifier = Modifier.fillMaxSize())
+    // Soft OLED scrim so the colored ring, wall clock, and lyrics stay crisp without hiding the glow.
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
+
     Row(
-      modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+      modifier =
+        Modifier.fillMaxSize()
+          .safeDrawingPadding()
+          .graphicsLayer {
+            translationX = drift * 10.dp.toPx()
+            translationY = -drift * 12.dp.toPx()
+          },
       verticalAlignment = Alignment.CenterVertically,
     ) {
       if (showArt) {
-        // Left Side: Album Art & Info
+        // Left Side: Album Art, Ring & Optional Info
         Box(
           modifier =
             Modifier.weight(1f)
@@ -170,45 +278,59 @@ fun AmbientModeScreen(navController: NavController) {
               .padding(
                 start = if (showLyrics) spacing.dp else 0.dp,
                 end = if (showLyrics) (spacing / 2).dp else 0.dp,
-                top = 32.dp,
-                bottom = 32.dp,
+                top = 28.dp,
+                bottom = 28.dp,
               ),
-          contentAlignment = if (showLyrics) Alignment.CenterEnd else Alignment.Center,
+          contentAlignment = if (showLyrics) Alignment.Center else Alignment.Center,
         ) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val artShape = RoundedCornerShape(if (isNothing) 20.dp else 16.dp)
+            val artCorner = 18.dp
+            val artShape = RoundedCornerShape(artCorner)
             Box(
               modifier =
-                Modifier.fillMaxHeight(artScale)
+                Modifier.padding(16.dp)
+                  .fillMaxHeight((artScale * 0.88f).coerceIn(0.45f, 0.88f))
                   .aspectRatio(1f)
-                  .clip(artShape)
-                  .then(
-                    if (isNothing) Modifier.border(1.dp, nothingTokens.border, artShape)
-                    else Modifier,
-                  )
-                  .pointerInput(Unit) {
-                    detectTapGestures(onDoubleTap = { playerConnection.togglePlayPause() })
-                  },
+                  .ambientSoundRing(
+                    tints = tints,
+                    cornerRadiusDp = artCorner,
+                    phaseSeconds = phaseSeconds,
+                    pulse = pulse,
+                    awake = ringAwake,
+                  ),
+              contentAlignment = Alignment.Center,
             ) {
-              AsyncImage(
-                model = mediaMetadata?.thumbnailUrl,
-                contentDescription = "Album Art",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-              )
-              AmbientCanvasBackground(modifier = Modifier.fillMaxSize())
+              Box(
+                modifier =
+                  Modifier.fillMaxSize()
+                    .graphicsLayer {
+                      val s = 1f + 0.032f * pulse.floatValue
+                      scaleX = s
+                      scaleY = s
+                    }
+                    .clip(artShape)
+                    .pointerInput(Unit) {
+                      detectTapGestures(onDoubleTap = { playerConnection.togglePlayPause() })
+                    },
+              ) {
+                AsyncImage(
+                  model = mediaMetadata?.thumbnailUrl,
+                  contentDescription = "Album Art",
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize(),
+                )
+                AmbientCanvasBackground(modifier = Modifier.fillMaxSize())
+              }
             }
 
             if (showTitle || showArtist) {
-              Spacer(modifier = Modifier.height(16.dp))
+              Spacer(modifier = Modifier.height(6.dp))
               if (showTitle) {
                 Text(
                   text = mediaMetadata?.title ?: "",
-                  style =
-                    if (isNothing) NothingTextStyles.trackTitle
-                    else MaterialTheme.typography.titleLarge,
+                  style = MaterialTheme.typography.titleLarge,
                   fontWeight = FontWeight.Bold,
-                  color = if (isNothing) nothingTokens.textPrimary else Color.White,
+                  color = Color.White.copy(alpha = 0.92f),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -216,10 +338,8 @@ fun AmbientModeScreen(navController: NavController) {
               if (showArtist) {
                 Text(
                   text = mediaMetadata?.artists?.joinToString { it.name } ?: "",
-                  style =
-                    if (isNothing) NothingTextStyles.meta else MaterialTheme.typography.bodyLarge,
-                  color =
-                    if (isNothing) nothingTokens.textSecondary else Color.White.copy(alpha = 0.7f),
+                  style = MaterialTheme.typography.bodyLarge,
+                  color = Color.White.copy(alpha = 0.62f),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -229,29 +349,45 @@ fun AmbientModeScreen(navController: NavController) {
         }
       }
 
-      // Right Side: Lyrics
+      // Right Side: Wall Clock & Smoothly Scrolling Lyrics
       if (showLyrics) {
-        Box(
+        Column(
           modifier =
             Modifier.weight(1f)
               .fillMaxHeight()
               .padding(
                 start = if (showArt) (spacing / 2).dp else 32.dp,
                 end = if (showArt) spacing.dp else 32.dp,
-                top = 32.dp,
-                bottom = 32.dp,
+                top = 24.dp,
+                bottom = 24.dp,
               ),
-          contentAlignment = if (showArt) Alignment.CenterStart else Alignment.Center,
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          InlineLyricsView(
-            mediaMetadata = mediaMetadata,
-            showLyrics = true,
-            modifier = if (showArt) Modifier else Modifier.fillMaxWidth(0.6f),
-            positionProvider = { playerConnection.player.currentPosition },
-          )
+          AmbientWallClock()
+          Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = if (showArt) Alignment.CenterStart else Alignment.Center,
+          ) {
+            InlineLyricsView(
+              mediaMetadata = mediaMetadata,
+              showLyrics = true,
+              modifier = if (showArt) Modifier else Modifier.fillMaxWidth(0.65f),
+              positionProvider = { null },
+            )
+          }
+        }
+      } else {
+        // When lyrics are hidden, show the wall clock quietly beside the artwork.
+        Box(
+          modifier = Modifier.weight(0.65f).fillMaxHeight(),
+          contentAlignment = Alignment.Center,
+        ) {
+          AmbientWallClock()
         }
       }
     }
+  }
 
     // Top Left Controls
     Box(
